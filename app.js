@@ -1,4 +1,5 @@
-/* KnifeSaver demo UI. Local only: data lives in this browser's localStorage. */
+/* KnifeSaver demo UI. Local only: data lives in this browser's localStorage.
+   Screens, navigation and components mirror the original app (Home, Stats, Add, XP Log, Settings, log sheet). */
 (function () {
   'use strict';
   var K = window.KS;
@@ -6,11 +7,15 @@
   var app = document.getElementById('app');
   var live = document.getElementById('live');
 
-  var TYPES = ['gyuto', 'santoku', 'nakiri', 'petty', 'bunka', 'sujihiki', 'honesuki', 'deba', 'yanagiba', 'usuba', 'kiritsuke', 'paring', 'takobiki', 'utility', 'bread', 'other'];
+  // Same 16 knife types as the original, with its labels.
+  var TYPE_LABELS = { gyuto: "Gyuto (Chef's Knife)", santoku: 'Santoku', nakiri: 'Nakiri', petty: 'Petty', bunka: 'Bunka', sujihiki: 'Sujihiki (Slicer)', honesuki: 'Honesuki', deba: 'Deba', yanagiba: 'Yanagiba', usuba: 'Usuba', kiritsuke: 'Kiritsuke', paring: 'Paring', takobiki: 'Takobiki', utility: 'Utility', cleaver: 'Cleaver', other: 'Other' };
+  var TYPES = Object.keys(TYPE_LABELS);
   var METHOD_LABELS = { whetstone: 'Whetstone', electric_sharpener: 'Electric sharpener', professional: 'Pro service / sent out', honing_rod: 'Honing rod', strop: 'Strop', other: 'Other care' };
-  var USAGE_LABELS = { light: 'Light (home cook)', medium: 'Medium (a few times a week)', heavy: 'Heavy (daily, pro kitchen)' };
+  var USAGE_LABELS = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
+  var USAGE_HINTS = { light: 'home cook', medium: 'a few times a week', heavy: 'daily, pro kitchen' };
   var PLACEHOLDER = 'Placeholder estimate, not knife-care advice.';
   var corruptNotice = false;
+  var photoData = null;
 
   // ---------- state ----------
   function fresh() {
@@ -26,11 +31,7 @@
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) { return fresh(); }
     if (!raw) return fresh();
-    try {
-      var s = JSON.parse(raw);
-      if (!K.validateBackup(s)) return normalize(s);
-    } catch (e) { /* fall through to backup */ }
-    // Unreadable or malformed: keep the original blob so nothing is lost, then start clean.
+    try { var s = JSON.parse(raw); if (!K.validateBackup(s)) return normalize(s); } catch (e) { /* fall through */ }
     try { localStorage.setItem(KEY + '-corrupt-' + Date.now(), raw); } catch (e) { /* storage full */ }
     corruptNotice = true;
     return fresh();
@@ -44,13 +45,16 @@
   function byId(id) { return state.knives.filter(function (k) { return k.id === id; })[0]; }
   function quest() { return state.settings.mode === 'quest'; }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function typeName(t) { return (TYPE_LABELS[t] || cap(t)).replace(/ \(.*/, ''); }
+  function curXp() { return K.totalXp(state.xpEvents); }
+  function curLevel() { return K.levelInfo(curXp()); }
 
   var toastTimer;
-  function toast(msg, action) {
+  function toast(msg, action, kind) {
     live.textContent = '';
-    setTimeout(function () { live.textContent = msg; }, 50); // re-announce even if the text repeats
+    setTimeout(function () { live.textContent = msg; }, 50);
     var t = document.querySelector('.toast'); if (t) t.remove();
-    t = document.createElement('div'); t.className = 'toast';
+    t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : '');
     var span = document.createElement('span'); span.textContent = msg; span.setAttribute('aria-hidden', 'true'); t.appendChild(span);
     var ms = 6000;
     if (action) {
@@ -67,9 +71,16 @@
     events.forEach(function (e) { if (extra) for (var k in extra) e[k] = extra[k]; state.xpEvents.push(e); total += e.xp; });
     return total;
   }
+  // Pays out newly earned achievements (once each) and shows the original-style unlocked card.
+  function checkAchievements() {
+    var got = K.newAchievements(state, today());
+    if (!got.length) return 0;
+    var xp = award(got); save();
+    if (quest()) toast(got[0].icon + ' Achievement unlocked: ' + got[0].name + (got.length > 1 ? ' (+' + (got.length - 1) + ' more)' : '') + ' +' + xp + ' XP', null, 'ach');
+    return xp;
+  }
   function xpMsg(base, xp) { return quest() && xp > 0 ? base + ' +' + xp + ' XP.' : base; }
 
-  // One place that logs care: used by the form, the one-tap button and undo.
   function logCare(knife, method, date, notes) {
     var log = { id: uid(), knifeId: knife.id, method: method, date: date, notes: notes || '' };
     var xp = award(K.xpForSharpening(state, knife, log, today()), { logId: log.id });
@@ -79,7 +90,7 @@
     save();
     return { log: log, xp: xp };
   }
-  function undoLog(log, events, rerender) {
+  function undoLog(log, rerender) {
     state.logs = state.logs.filter(function (l) { return l.id !== log.id; });
     K.removeLogXp(state, log.id); save(); toast('Undone.'); rerender();
   }
@@ -87,43 +98,58 @@
     var k = byId(id); if (!k) return;
     var m = K.SHARPEN_METHODS.indexOf(state.settings.lastMethod) >= 0 ? state.settings.lastMethod : 'whetstone';
     var r = logCare(k, m, today());
-    toast(xpMsg(k.name + ' sharpened today (' + METHOD_LABELS[m] + ').', r.xp), { label: 'Undo', run: function () { undoLog(r.log, null, route); } });
-    route();
+    var lvlBefore = 0;
+    toast(xpMsg(k.name + ' sharpened today (' + METHOD_LABELS[m] + ').', r.xp), { label: 'Undo', run: function () { undoLog(r.log, route); } });
+    route(); checkAchievements();
   }
 
-  // ---------- views ----------
-  function tabs(name) {
-    document.querySelectorAll('nav.tabs a').forEach(function (a) {
-      if (a.getAttribute('data-tab') === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
-    });
-  }
-  function levelCard() {
-    var xp = K.totalXp(state.xpEvents), li = K.levelInfo(xp), streak = K.careStreak(state, today());
-    return '<section class="card" aria-label="Your progress"><div class="row between"><div><div class="muted small">Craft rank</div><div class="stat">' + li.title + ' <span class="muted small">Level ' + li.level + '</span></div></div>' +
-      '<div style="text-align:right"><div class="muted small">Care streak</div><div class="stat">' + streak + ' <span class="muted small">' + (streak === 1 ? 'week' : 'weeks') + '</span></div></div></div>' +
-      '<div class="small muted" style="margin:10px 0 4px">' + li.into + ' / ' + li.need + ' XP to level ' + (li.level + 1) + '</div>' +
-      '<div class="bar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + li.need + '" aria-valuenow="' + li.into + '"><i style="width:' + Math.round(li.into / li.need * 100) + '%"></i></div>' +
-      '<p class="small muted" style="margin:8px 0 0">XP values are placeholders for this demo.</p></section>';
-  }
-  function pageHead(eyebrow, title, sub, pill) {
-    return '<header class="page-head"><p class="eyebrow">' + esc(eyebrow) + '</p><h1>' + esc(title) + '</h1>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + (pill ? '<span class="pill demo-pill">Local demo</span>' : '') + '</header>';
-  }
-  var KNIFE_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 33 L34 9 Q41 8 42 11 Q40 24 20 36 Z" fill="#d4d4d4"/><path d="M6 33 L20 36 L14 41 Z" fill="#a3a3a3"/><rect x="31" y="3" width="14" height="6" rx="2" transform="rotate(35 38 6)" fill="#7f1d1d"/></svg>';
-  // Condition bar as in the original: share of the interval still remaining -> new / worn / rusted.
+  // ---------- shared pieces ----------
   function condition(st, iv) {
     var pct = Math.max(0, Math.min(100, Math.round(st.days / iv * 100)));
     var key = pct > 66 ? 'new' : pct > 33 ? 'worn' : 'rusted';
     return { pct: pct, key: key, label: cap(key) };
   }
-  function knifeCard(k) {
+  function knifeSrc(k, condKey) { return k.photo ? k.photo : 'assets/knives/' + (TYPE_LABELS[k.type] ? k.type : 'other') + '-' + condKey + '.png'; }
+  function knifeImg(k, condKey, size) {
+    return '<img class="knife-img' + (k.photo ? ' photo' : '') + '" src="' + esc(knifeSrc(k, condKey)) + '" alt="" width="' + size + '" height="' + size + '" loading="lazy">';
+  }
+  function rankImg(level, size) { var r = K.rankFor(level); return '<img class="rank-img" src="' + r.img + '" alt="' + esc(r.title) + '" width="' + size + '" height="' + size + '">'; }
+  function pageHead(eyebrow, title, sub, right) {
+    return '<header class="page-head"><div><p class="eyebrow">' + esc(eyebrow) + '</p><h1>' + esc(title) + '</h1>' + (sub ? '<p class="sub">' + esc(sub) + '</p>' : '') + '</div>' + (right || '') + '</header>';
+  }
+  function backLink(to) { return '<p class="back"><a href="' + (to || '#/') + '"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg> Back</a></p>'; }
+  function levelBadge() {
+    var li = curLevel(), streak = K.careStreak(state, today());
+    return '<a class="badge" href="#/stats" aria-label="Level ' + li.level + ', ' + esc(K.rankFor(li.level).title) + ', care streak ' + streak + ' weeks">' + rankImg(li.level, 40) + '<span><b>Lv ' + li.level + '</b><br><span class="small muted">\uD83D\uDD25 ' + streak + '</span></span></a>';
+  }
+  function tabs(name, formMode) {
+    document.querySelectorAll('nav.tabs a[data-tab]').forEach(function (a) {
+      if (a.getAttribute('data-tab') === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    });
+    document.getElementById('navAdd').hidden = !!formMode;
+    document.getElementById('navSave').hidden = !formMode;
+  }
+  function field(id, label, html) { return '<div class="field"><label for="' + id + '">' + label + '</label>' + html + '</div>'; }
+  function section(title, html) { return '<section class="form-sec"><h2 class="sec-title">' + title + '</h2>' + html + '</section>'; }
+  function seg(name, label, opts, val, cols) {
+    return '<fieldset class="segset"><legend class="muted small">' + label + '</legend><div class="seg' + (cols ? ' cols' + cols : '') + '">' +
+      opts.map(function (o) { return '<label><input type="radio" name="' + name + '" value="' + o[0] + '"' + (o[0] === val ? ' checked' : '') + '><span>' + o[1] + '</span></label>'; }).join('') + '</div></fieldset>';
+  }
+
+  // ---------- Home ----------
+  function knifeCard(k, i, n) {
     var st = K.dueStatus(k, state.logs, today()), stage = K.currentStage(k), c = condition(st, K.intervalDays(k));
-    return '<div class="card knife"><a class="knife-link" href="#/knife/' + k.id + '"><div class="knife-top"><div class="knife-pic">' + KNIFE_SVG + '</div>' +
-      '<div style="flex:1;min-width:0"><h3 class="knife-name">' + esc(k.name) + '</h3><div class="muted small">' + esc(cap(k.type)) + ' · ' + esc(k.bladeLength || '?') + ' mm · ' + esc(k.usage) + ' use</div></div>' +
+    return '<div class="card-wrap" data-id="' + k.id + '"><div class="swipe-del"><button class="danger" data-act="swipedel" data-id="' + k.id + '" aria-label="Delete ' + esc(k.name) + '">Delete</button></div>' +
+      '<div class="card knife"><a class="knife-link" href="#/knife/' + k.id + '"><div class="knife-top"><div class="knife-pic">' + knifeImg(k, c.key, 64) + '</div>' +
+      '<div style="flex:1;min-width:0"><h3 class="knife-name">' + esc(k.name) + '</h3><div class="muted small">' + esc(typeName(k.type)) + ' · ' + esc(k.bladeLength || '?') + ' mm · ' + esc(k.usage) + ' use</div></div>' +
       '<span class="pill ' + st.key + '">' + esc(st.label) + '</span></div>' +
       '<div class="kv-label">Estimated next sharpening</div><div class="kv-val">' + esc(st.due) + (stage && stage !== 'returned' ? ' <span class="muted">· Shipment: ' + K.STAGE_LABELS[stage] + '</span>' : '') + '</div>' +
       '<div class="cond-head"><span>Edge condition</span><span class="' + c.key + '">' + c.label + '</span></div>' +
       '<div class="cond" role="img" aria-label="Edge condition ' + c.label + ', ' + c.pct + ' percent"><i class="' + c.key + '" style="width:' + c.pct + '%"></i></div></a>' +
-      '<div class="row" style="margin-top:14px"><button data-act="today" data-id="' + k.id + '">Sharpened today</button></div></div>';
+      '<div class="card-actions"><button data-act="today" data-id="' + k.id + '">Sharpened today</button>' +
+      '<span class="reorder"><button class="grip" data-act="grip" aria-label="Drag to reorder ' + esc(k.name) + '" title="Drag to reorder">\u22EE\u22EE</button>' +
+      '<button data-act="up" data-id="' + k.id + '" aria-label="Move ' + esc(k.name) + ' up"' + (i === 0 ? ' disabled' : '') + '>\u2191</button>' +
+      '<button data-act="down" data-id="' + k.id + '" aria-label="Move ' + esc(k.name) + ' down"' + (i === n - 1 ? ' disabled' : '') + '>\u2193</button></span></div></div></div>';
   }
   function backupNudge() {
     var lb = state.settings.lastBackup;
@@ -133,66 +159,129 @@
   }
   function viewHome() {
     tabs('home');
-    var list = state.knives.slice().sort(function (a, b) { return K.dueStatus(a, state.logs, today()).days - K.dueStatus(b, state.logs, today()).days; });
+    var list = state.knives;
     var due = list.filter(function (k) { return K.dueStatus(k, state.logs, today()).key !== 'ok'; });
     var h = '';
     if (corruptNotice) h += '<div class="card" role="alert" style="border-color:var(--bad)"><b>Saved data could not be read.</b> A copy of the unreadable data was kept in this browser (key starting <code>' + KEY + '-corrupt-</code>) so it can be recovered. Starting fresh.</div>';
-    h += pageHead('Knife Saver', 'Your Knives', list.length ? list.length + (list.length === 1 ? ' knife tracked' : ' knives tracked') : 'Start your collection', true) + (quest() ? levelCard() : '');
+    h += pageHead('Knife Saver', 'Your Knives', list.length ? list.length + (list.length === 1 ? ' knife tracked' : ' knives tracked') + ' · local demo' : 'Start your collection', quest() ? levelBadge() : '');
     if (due.length) h += '<section class="card" aria-label="Needs attention"><h2>Needs attention</h2><ul class="plain">' + due.map(function (k) {
       var st = K.dueStatus(k, state.logs, today());
       return '<li class="row between"><a href="#/knife/' + k.id + '">' + esc(k.name) + '</a><span class="pill ' + st.key + '">' + esc(st.label) + '</span><button data-act="today" data-id="' + k.id + '" aria-label="Log ' + esc(k.name) + ' sharpened today">Sharpened today</button></li>';
     }).join('') + '</ul></section>';
     h += backupNudge();
-    if (!list.length) h += '<div class="card empty"><div class="kanji" aria-hidden="true">刃</div><h2>No knives yet</h2><p class="muted small">Add your first knife to start tracking its sharpening schedule.</p><a class="btn primary" href="#/add">Add a knife</a><p><button id="seed" class="ghost">Load 3 sample knives</button></p></div>';
-    else h += '<div class="knives">' + list.map(knifeCard).join('') + '</div><p><a class="btn primary" href="#/add">Add a knife</a></p>';
+    if (!list.length) h += '<div class="card empty"><div class="kanji" aria-hidden="true">\u5203</div><h2>No knives yet</h2><p class="muted small">Add your first knife to start tracking its sharpening schedule.</p><p><button id="seed" class="ghost">Load 3 sample knives</button></p></div>';
+    else h += '<div class="knives" id="klist">' + list.map(function (k, i) { return knifeCard(k, i, list.length); }).join('') + '</div>';
     app.innerHTML = h;
     var seed = document.getElementById('seed'); if (seed) seed.onclick = seedDemo;
-    app.onclick = function (e) { var b = e.target.closest('[data-act=today]'); if (b) sharpenToday(b.getAttribute('data-id')); };
+    wireHome();
   }
-  function field(id, label, html) { return '<div class="field"><label for="' + id + '">' + label + '</label>' + html + '</div>'; }
-  function seg(name, label, opts, val) {
-    return '<fieldset style="border:0;padding:0;margin:0 0 12px"><legend class="muted small" style="padding:0;margin-bottom:4px">' + label + '</legend><div class="seg">' +
-      opts.map(function (o) { return '<label><input type="radio" name="' + name + '" value="' + o[0] + '"' + (o[0] === val ? ' checked' : '') + '><span>' + o[1] + '</span></label>'; }).join('') + '</div></fieldset>';
+  function move(id, dir) {
+    var i = state.knives.findIndex(function (k) { return k.id === id; }), j = i + dir;
+    if (i < 0 || j < 0 || j >= state.knives.length) return;
+    var t = state.knives[i]; state.knives[i] = state.knives[j]; state.knives[j] = t; save(); live.textContent = ''; route();
+    var again = document.querySelector('[data-act=' + (dir < 0 ? 'up' : 'down') + '][data-id="' + id + '"]'); if (again && !again.disabled) again.focus();
   }
+  function wireHome() {
+    app.onclick = function (e) {
+      var b = e.target.closest('[data-act]'); if (!b) return;
+      var a = b.getAttribute('data-act'), id = b.getAttribute('data-id');
+      if (a === 'today') sharpenToday(id);
+      if (a === 'up') move(id, -1);
+      if (a === 'down') move(id, 1);
+      if (a === 'swipedel') { var k = byId(id); if (k && confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); toast('Knife deleted.'); route(); } }
+    };
+    var list = document.getElementById('klist'); if (!list) return;
+    // Drag to reorder (mouse/trackpad) from the grip; the up/down buttons are the visible alternative.
+    var dragId = null;
+    list.querySelectorAll('.card-wrap').forEach(function (w) {
+      var grip = w.querySelector('.grip');
+      grip.addEventListener('mousedown', function () { w.setAttribute('draggable', 'true'); });
+      grip.addEventListener('mouseup', function () { w.removeAttribute('draggable'); });
+      w.addEventListener('dragstart', function (e) { dragId = w.getAttribute('data-id'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragId); w.classList.add('dragging'); });
+      w.addEventListener('dragend', function () { w.classList.remove('dragging'); w.removeAttribute('draggable'); });
+      w.addEventListener('dragover', function (e) { if (dragId) e.preventDefault(); });
+      w.addEventListener('drop', function (e) {
+        e.preventDefault(); var to = w.getAttribute('data-id'); if (!dragId || dragId === to) return;
+        var from = state.knives.findIndex(function (k) { return k.id === dragId; }), dst = state.knives.findIndex(function (k) { return k.id === to; });
+        var item = state.knives.splice(from, 1)[0]; state.knives.splice(dst, 0, item); save(); dragId = null; route();
+      });
+      // Swipe left on touch screens to reveal Delete (the button also exists on the knife page).
+      var x0 = null, card = w.querySelector('.card.knife'), dx = 0;
+      w.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; dx = 0; card.style.transition = 'none'; }, { passive: true });
+      w.addEventListener('touchmove', function (e) { if (x0 == null) return; dx = Math.max(-72, Math.min(0, e.touches[0].clientX - x0 + (w.classList.contains('open') ? -72 : 0))); card.style.transform = 'translateX(' + dx + 'px)'; }, { passive: true });
+      w.addEventListener('touchend', function () { card.style.transition = ''; var open = dx < -36; w.classList.toggle('open', open); card.style.transform = open ? 'translateX(-72px)' : ''; x0 = null; });
+    });
+  }
+
+  // ---------- Add / Edit ----------
   function viewForm(id) {
-    tabs(id ? 'home' : 'add'); app.onclick = null;
+    tabs(id ? 'home' : 'add', true);
     var k = id ? byId(id) : null; if (id && !k) return notFound();
     k = k || { name: '', type: 'gyuto', bladeLength: '', usage: 'medium', bevel: 'double', handedness: 'right', steel: 'none', customHRC: '', notes: '' };
-    var types = TYPES.map(function (t) { return '<option value="' + t + '"' + (t === k.type ? ' selected' : '') + '>' + cap(t) + '</option>'; }).join('');
+    photoData = k.photo || null;
+    var types = TYPES.map(function (t) { return '<option value="' + t + '"' + (t === k.type ? ' selected' : '') + '>' + TYPE_LABELS[t] + '</option>'; }).join('');
     var steels = Object.keys(K.STEELS).map(function (s) { return '<option value="' + s + '"' + (s === (k.steel || 'none') ? ' selected' : '') + '>' + K.STEELS[s].label + '</option>'; }).join('');
-    app.innerHTML = pageHead('Knife Saver', id ? 'Edit Knife' : 'Add Knife', state.knives.length + (state.knives.length === 1 ? ' knife tracked' : ' knives tracked')) + '<form id="kform" novalidate>' +
-      field('f-name', 'Name', '<input id="f-name" name="name" required maxlength="60" autocomplete="off" placeholder="e.g. My gyuto" value="' + esc(k.name) + '">') +
-      '<div class="grid two">' + field('f-type', 'Type', '<select id="f-type" name="type">' + types + '</select>') +
-      field('f-len', 'Blade length (mm)', '<input id="f-len" name="bladeLength" type="number" inputmode="numeric" min="20" max="500" value="' + esc(k.bladeLength) + '">') + '</div>' +
-      seg('usage', 'Usage', [['light', USAGE_LABELS.light], ['medium', USAGE_LABELS.medium], ['heavy', USAGE_LABELS.heavy]], k.usage) +
-      seg('bevel', 'Bevel', [['double', 'Double'], ['single', 'Single']], k.bevel) +
-      seg('handedness', 'Handedness (matters most for single-bevel knives)', [['right', 'Right'], ['left', 'Left'], ['ambi', 'Ambidextrous']], k.handedness) +
-      '<div class="grid two">' + field('f-steel', 'Steel (optional)', '<select id="f-steel" name="steel">' + steels + '</select>') +
-      field('f-hrc', 'Custom HRC (optional)', '<input id="f-hrc" name="customHRC" type="number" inputmode="decimal" min="40" max="70" step="0.5" value="' + esc(k.customHRC) + '">') + '</div>' +
-      '<p class="small muted">Steel and usage set the estimated sharpening interval. ' + PLACEHOLDER + '</p>' +
-      field('f-notes', 'Notes', '<textarea id="f-notes" name="notes" maxlength="500">' + esc(k.notes) + '</textarea>') +
+    app.innerHTML = backLink(id ? '#/knife/' + id : '#/') + pageHead('', id ? 'Edit Knife' : 'Add Knife', state.knives.length + (state.knives.length === 1 ? ' knife tracked' : ' knives tracked')).replace('<p class="eyebrow"></p>', '') +
+      '<form id="kform" novalidate>' +
+      section('Photo', '<label class="upload" for="f-photo" id="upload"><span id="uptxt">' + (photoData ? '<img src="' + esc(photoData) + '" alt="Knife photo preview" class="upload-prev">' : '<svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Upload knife photo</span><span class="small">Optional, stays on this device</span>') + '</span></label><input id="f-photo" type="file" accept="image/*" hidden>' + (photoData ? '<button type="button" class="ghost" id="rmphoto">Remove photo</button>' : '')) +
+      section('Basic info', field('f-name', 'Name', '<input id="f-name" name="name" required maxlength="60" autocomplete="off" placeholder="e.g. My Gyuto" value="' + esc(k.name) + '">') +
+        field('f-type', 'Type', '<select id="f-type" name="type">' + types + '</select>') +
+        field('f-len', 'Blade Length (mm)', '<input id="f-len" name="bladeLength" type="number" inputmode="numeric" min="20" max="500" placeholder="e.g. 210" value="' + esc(k.bladeLength) + '">')) +
+      section('Usage', seg('usage', 'Usage level', ['light', 'medium', 'heavy'].map(function (u) { return [u, USAGE_LABELS[u]]; }), k.usage, 3) + '<p class="small muted" style="margin:-4px 0 0">Light = ' + USAGE_HINTS.light + '. Medium = ' + USAGE_HINTS.medium + '. Heavy = ' + USAGE_HINTS.heavy + '.</p>') +
+      section('Blade', seg('bevel', 'Bevel', [['double', 'Double'], ['single', 'Single']], k.bevel, 2) + seg('handedness', 'Handedness (matters most for single-bevel knives)', [['right', 'Right'], ['left', 'Left'], ['ambi', 'Ambidextrous']], k.handedness, 3)) +
+      section('Steel', field('f-steel', 'Steel (optional)', '<select id="f-steel" name="steel">' + steels + '</select>') + field('f-hrc', 'Custom HRC (optional)', '<input id="f-hrc" name="customHRC" type="number" inputmode="decimal" min="40" max="70" step="0.5" value="' + esc(k.customHRC) + '">') + '<p class="small muted">Steel and usage set the estimated sharpening interval. ' + PLACEHOLDER + '</p>') +
+      section('Notes', field('f-notes', 'Notes', '<textarea id="f-notes" name="notes" maxlength="500">' + esc(k.notes) + '</textarea>')) +
       '<p id="ferr" class="small" style="color:var(--bad)" role="alert"></p>' +
-      '<div class="row"><button class="primary" type="submit">Save knife</button><a class="btn ghost" href="' + (id ? '#/knife/' + id : '#/') + '">Cancel</a></div></form>';
+      '<button class="primary" type="submit">Save Knife</button></form>';
+    var fp = document.getElementById('f-photo');
+    fp.onchange = function () { if (fp.files[0]) shrinkPhoto(fp.files[0], function (d) { photoData = d; viewFormKeep(id); }); };
+    var rm = document.getElementById('rmphoto'); if (rm) rm.onclick = function () { photoData = null; viewFormKeep(id); };
     document.getElementById('kform').onsubmit = function (e) {
       e.preventDefault();
       var f = e.target, v = function (n) { return f.elements[n].value; };
       if (!v('name').trim()) { document.getElementById('ferr').textContent = 'Please give the knife a name.'; f.elements.name.focus(); return; }
-      var data = { name: v('name').trim(), type: v('type'), bladeLength: v('bladeLength'), usage: f.usage.value, bevel: f.bevel.value, handedness: f.handedness.value, steel: v('steel'), customHRC: v('customHRC'), notes: v('notes').trim() };
-      if (id) { Object.assign(k, data); save(); toast('Knife updated.'); location.hash = '#/knife/' + id; }
+      var data = { name: v('name').trim(), type: v('type'), bladeLength: v('bladeLength'), usage: f.usage.value, bevel: f.bevel.value, handedness: f.handedness.value, steel: v('steel'), customHRC: v('customHRC'), notes: v('notes').trim(), photo: photoData || undefined };
+      if (id) { Object.assign(k, data); if (!photoData) delete k.photo; save(); toast('Knife updated.'); checkAchievements(); location.hash = '#/knife/' + id; }
       else {
         var nk = Object.assign({ id: uid(), createdAt: today(), intervalAdjust: 1, shipment: [] }, data);
         state.knives.push(nk); var xp = award(K.xpForNewKnife(nk, state.xpEvents)); save();
-        toast(xpMsg('Knife added.', xp)); location.hash = '#/knife/' + nk.id;
+        toast(xpMsg('Knife added.', xp)); location.hash = '#/knife/' + nk.id; checkAchievements();
       }
     };
-    app.focus();
+    app.onclick = null; app.focus();
+  }
+  // Re-render the form while keeping what has been typed (used after the photo changes).
+  function viewFormKeep(id) {
+    var f = document.getElementById('kform'), keep = {};
+    if (f) for (var i = 0; i < f.elements.length; i++) { var el = f.elements[i]; if (el.name && !(el.type === 'radio' && !el.checked)) keep[el.name] = el.value; }
+    var k = id ? byId(id) : null, saved = k ? Object.assign({}, k) : null;
+    var photoNow = photoData;
+    if (k) Object.assign(k, keep); else window.__draft = keep;
+    viewForm(id); photoData = photoNow;
+    var g = document.getElementById('kform');
+    if (!k && window.__draft) { Object.keys(window.__draft).forEach(function (n) { var el = g.elements[n]; if (!el) return; if (el.length && el[0] && el[0].type === 'radio') { for (var j = 0; j < el.length; j++) el[j].checked = el[j].value === window.__draft[n]; } else el.value = window.__draft[n]; }); }
+    if (k && saved) Object.assign(k, saved);
+    var up = document.getElementById('uptxt'); if (up && photoNow) up.innerHTML = '<img src="' + esc(photoNow) + '" alt="Knife photo preview" class="upload-prev">';
+  }
+  function shrinkPhoto(file, cb) {
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var m = 256, sc = Math.min(1, m / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); cb(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That file is not an image.'); };
+    img.src = url;
   }
   function notFound() { app.innerHTML = '<div class="card empty"><h2>Not found</h2><a class="btn" href="#/">Back to knives</a></div>'; }
 
+  // ---------- Knife detail + log sheet ----------
+  function openSheet() { var s = document.getElementById('sheet'); s.hidden = false; document.body.classList.add('sheet-open'); var f = document.getElementById('l-method'); if (f) f.focus(); }
+  function closeSheet() { var s = document.getElementById('sheet'); if (s) s.hidden = true; document.body.classList.remove('sheet-open'); }
   function viewKnife(id) {
     tabs('home');
     var k = byId(id); if (!k) return notFound();
-    var st = K.dueStatus(k, state.logs, today()), iv = K.intervalDays(k), hrc = K.knifeHRC(k), win = K.dueWindow(k, state.logs);
+    var st = K.dueStatus(k, state.logs, today()), iv = K.intervalDays(k), hrc = K.knifeHRC(k), win = K.dueWindow(k, state.logs), c = condition(st, iv);
     var logs = state.logs.filter(function (l) { return l.knifeId === id; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
     var methodOpts = Object.keys(METHOD_LABELS).map(function (m) { return '<option value="' + m + '"' + (m === state.settings.lastMethod ? ' selected' : '') + '>' + METHOD_LABELS[m] + '</option>'; }).join('');
     var ship = k.shipment || [];
@@ -203,16 +292,12 @@
         (e ? '' : '<button data-act="stage" data-stage="' + s + '" aria-label="Mark ' + K.STAGE_LABELS[s].toLowerCase() + ' today">Mark today</button>') + '</li>';
     }).join('');
     var rem = state.settings.email || state.settings.push ? '<p class="small muted">Reminder preview: would go out ' + esc(K.addDays(st.due, -state.settings.leadDays)) + ' (not active in this demo).</p>' : '';
-    app.innerHTML = '<p style="margin:0 0 8px"><a href="#/" style="color:var(--muted);text-decoration:none">&larr; Back</a></p>' +
-      '<div class="row between" style="margin-bottom:4px"><div><p class="eyebrow">' + esc(cap(k.type)) + '</p><h1 style="font-size:1.875rem;letter-spacing:-.025em">' + esc(k.name) + '</h1></div><span class="pill ' + st.key + '">' + esc(st.label) + '</span></div>' +
-      '<section class="card" aria-label="Log care"><h2>Log sharpening or care</h2><form id="lform" class="grid two" style="margin-top:12px">' +
-      field('l-method', 'Method', '<select id="l-method" name="method">' + methodOpts + '</select>') +
-      field('l-date', 'Date', '<input id="l-date" name="date" type="date" max="' + today() + '" value="' + today() + '">') +
-      '<div style="grid-column:1/-1">' + field('l-notes', 'Notes (optional)', '<input id="l-notes" name="notes" maxlength="200">') + '</div>' +
-      '<p class="small muted" style="grid-column:1/-1;margin:0">Logs older than ' + K.XP_BACKDATE_DAYS + ' days are saved but earn no XP.</p>' +
-      '<div><button class="primary" type="submit">Log sharpening</button></div></form></section>' +
-      '<section class="card"><div class="grid two small"><div><span class="muted">Type</span><br>' + esc(cap(k.type)) + '</div><div><span class="muted">Blade</span><br>' + esc(k.bladeLength || '?') + ' mm</div>' +
-      '<div><span class="muted">Usage / bevel</span><br>' + esc(USAGE_LABELS[k.usage] || k.usage) + ' · ' + esc(cap(k.bevel)) + '</div><div><span class="muted">Handedness</span><br>' + esc(k.handedness === 'ambi' ? 'Ambidextrous' : cap(k.handedness)) + '</div>' +
+    app.innerHTML = backLink('#/') +
+      '<div class="detail-hero"><div class="knife-pic big">' + knifeImg(k, c.key, 112) + '</div><div style="flex:1;min-width:0"><p class="eyebrow">' + esc(typeName(k.type)) + '</p><h1 class="detail-name">' + esc(k.name) + '</h1><span class="pill ' + st.key + '">' + esc(st.label) + '</span></div></div>' +
+      '<div class="cond-head"><span>Edge condition</span><span class="' + c.key + '">' + c.label + '</span></div><div class="cond" role="img" aria-label="Edge condition ' + c.label + ', ' + c.pct + ' percent"><i class="' + c.key + '" style="width:' + c.pct + '%"></i></div>' +
+      '<div class="row" style="margin:16px 0 4px"><button class="primary" data-act="logsheet" style="flex:1">Log sharpening</button><button data-act="today" data-id="' + id + '">Sharpened today</button></div>' +
+      '<section class="card"><div class="grid two small"><div><span class="muted">Type</span><br>' + esc(TYPE_LABELS[k.type] || k.type) + '</div><div><span class="muted">Blade</span><br>' + esc(k.bladeLength || '?') + ' mm</div>' +
+      '<div><span class="muted">Usage / bevel</span><br>' + esc(USAGE_LABELS[k.usage] + ' (' + USAGE_HINTS[k.usage] + ')') + ' · ' + esc(cap(k.bevel)) + '</div><div><span class="muted">Handedness</span><br>' + esc(k.handedness === 'ambi' ? 'Ambidextrous' : cap(k.handedness)) + '</div>' +
       '<div><span class="muted">Steel</span><br>' + esc(K.STEELS[k.steel || 'none'].label.replace(/ \(.*/, '')) + (hrc ? ' · ' + hrc + ' HRC' : '') + '</div><div><span class="muted">Estimated interval</span><br>about ' + iv + ' days</div></div>' +
       (k.notes ? '<p class="muted small">' + esc(k.notes) + '</p>' : '') +
       '<p class="small muted">Best window to sharpen: <b style="color:var(--text)">' + esc(win.from) + ' to ' + esc(win.to) + '</b> (estimate centred on ' + esc(win.due) + '). Last sharpened: ' + esc(K.lastSharpened(state.logs, id) || 'never logged') + '. ' + PLACEHOLDER + '</p>' + rem +
@@ -223,19 +308,27 @@
       '<p class="small muted">Your answer nudges the estimated interval (at most once per 14 days).</p></section>' +
       '<section class="card" aria-label="Honing, stropping and sharpening"><details><summary><b>Honing vs stropping vs sharpening</b></summary><ul class="small muted" style="padding-left:20px"><li><b>Sharpening</b> (stones, electric, or a pro) removes metal to make a new edge. Only this resets the due date.</li><li><b>Honing</b> realigns a rolled edge between sharpenings. Rods suit softer steel; hard Japanese steel can chip on a steel rod, so a fine ceramic rod or a strop is gentler.</li><li><b>Stropping</b> polishes and refreshes the edge. It does not replace sharpening.</li><li>A chipped edge needs a pro repair, not a rod. Dull knives are more dangerous than sharp ones; dry them and store them in a saya or block.</li></ul></details></section>' +
       '<section class="card" aria-label="Shipment"><h2>Shipment status</h2><p class="muted small">Manual tracking for sending a knife out for sharpening. Demo only: no live order feed is connected.</p><ol class="timeline">' + tl + '</ol></section>' +
-      '<section class="card" aria-label="History"><h2>History</h2>' + (logs.length ? '<ul class="plain" style="margin:8px 0 0">' + logs.map(function (l) {
+      '<section class="card" aria-label="History"><h2>Sharpening History</h2>' + (logs.length ? '<ul class="plain" style="margin:8px 0 0">' + logs.map(function (l) {
         return '<li class="row between" style="padding:8px 0;border-top:1px solid var(--line)"><span><b>' + METHOD_LABELS[l.method] + '</b> <span class="muted small">' + esc(l.date) + (l.notes ? ' · ' + esc(l.notes) : '') + '</span></span><button class="danger" data-act="dellog" data-id="' + l.id + '" aria-label="Delete ' + METHOD_LABELS[l.method] + ' entry from ' + esc(l.date) + '">Delete</button></li>';
-      }).join('') + '</ul>' : '<p class="muted">Nothing logged yet.</p>') + '</section>';
+      }).join('') + '</ul>' : '<p class="muted">Log your first sharpening to start the history.</p>') + '</section>' +
+      // Bottom sheet, same structure as the original's "Log Sharpening" sheet (always in the DOM, hidden until opened).
+      '<div id="sheet" class="sheet-back" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title"><div class="sheet-handle" aria-hidden="true"></div><h2 id="sheet-title">Log Sharpening</h2><p class="muted small">Choose what you did, then confirm.</p>' +
+      '<form id="lform"><div class="grid two">' + field('l-date', 'Date', '<input id="l-date" name="date" type="date" max="' + today() + '" value="' + today() + '">') + field('l-method', 'Method', '<select id="l-method" name="method">' + methodOpts + '</select>') + '</div>' +
+      field('l-notes', 'Notes (optional)', '<input id="l-notes" name="notes" maxlength="200">') +
+      '<p class="small muted">Logs older than ' + K.XP_BACKDATE_DAYS + ' days are saved but earn no XP.</p>' +
+      '<div class="row"><button type="submit" class="confirm">\u2713 Log it</button><button type="button" data-act="closesheet" class="ghost">Cancel</button></div></form></div></div>';
     app.focus();
     var rerender = function () { viewKnife(id); };
-
+    document.getElementById('sheet').onclick = function (e) { if (e.target.id === 'sheet') closeSheet(); };
+    document.onkeydown = function (e) { if (e.key === 'Escape') closeSheet(); };
     document.getElementById('lform').onsubmit = function (e) {
       e.preventDefault();
       var f = e.target, date = f.date.value || today();
       if (date > today()) { toast('Pick today or an earlier date.'); return; }
       var r = logCare(k, f.method.value, date, f.notes.value.trim());
-      toast(xpMsg((K.SHARPEN_METHODS.indexOf(r.log.method) >= 0 ? 'Sharpening logged.' : 'Care logged.'), r.xp), { label: 'Undo', run: function () { undoLog(r.log, null, rerender); } });
-      rerender();
+      closeSheet();
+      toast(xpMsg((K.SHARPEN_METHODS.indexOf(r.log.method) >= 0 ? 'Sharpening logged.' : 'Care logged.'), r.xp), { label: 'Undo', run: function () { undoLog(r.log, rerender); } });
+      rerender(); checkAchievements();
     };
     app.querySelectorAll('.stage-date').forEach(function (inp) {
       inp.onchange = function () { if (!inp.value) return; k.shipment = K.setStage(k, inp.getAttribute('data-stage'), inp.value); save(); toast('Date updated.'); };
@@ -243,6 +336,9 @@
     app.onclick = function (e) {
       var b = e.target.closest('[data-act]'); if (!b) return;
       var act = b.getAttribute('data-act');
+      if (act === 'logsheet') openSheet();
+      if (act === 'closesheet') closeSheet();
+      if (act === 'today') sharpenToday(id);
       if (act === 'del') { if (confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); toast('Knife deleted.'); location.hash = '#/'; } }
       if (act === 'dellog') {
         var lid = b.getAttribute('data-id'), log = state.logs.filter(function (l) { return l.id === lid; })[0]; if (!log) return;
@@ -263,19 +359,42 @@
     };
   }
 
-  function viewProgress() {
-    tabs('progress'); app.onclick = null;
-    var xp = K.totalXp(state.xpEvents), ach = K.achievements(state, today());
-    var recent = state.xpEvents.slice(-8).reverse();
-    var h = pageHead('Knife Saver', 'Progress', 'Craft rank, streak and achievements');
-    if (!quest()) h += '<div class="card"><p>You are in <b>Craft mode</b>: XP and levels are hidden, but your care is still tracked. Switch to Quest mode in <a href="#/settings">Settings</a> to see them.</p></div>';
-    else h += levelCard() +
-      '<section class="card"><h2>Achievements</h2><ul class="ach" style="margin-top:12px">' + ach.map(function (a) { return '<li class="' + (a.earned ? 'on' : '') + '">' + (a.earned ? 'Earned: ' : 'Locked: ') + esc(a.name) + '</li>'; }).join('') + '</ul></section>' +
-      '<section class="card"><h2>Recent XP</h2>' + (recent.length ? '<ul class="plain" style="margin:8px 0 0">' + recent.map(function (e) { return '<li class="row between" style="padding:6px 0;border-top:1px solid var(--line)"><span>' + esc(e.note) + ' <span class="muted small">' + esc(e.date) + '</span></span><b>+' + e.xp + '</b></li>'; }).join('') + '</ul>' : '<p class="muted">Nothing yet. Log some care to earn XP.</p>') + '<p class="muted small">Total ' + xp + ' XP. Sharpening XP is capped at once per knife per interval, logs older than ' + K.XP_BACKDATE_DAYS + ' days earn none, and deleting a log removes its XP. Values are placeholders.</p></section>';
-    h += '<section class="card stub" aria-label="Spendable currency"><h2>Whetstones (spendable)</h2><p class="muted small"><b>Coming soon, not live.</b> This would be earned only from verified sharpening orders, never from logging. It is separate from XP, which only shows craft rank.</p></section>';
+  // ---------- Stats (original: level card, three tiles, achievements grid) ----------
+  function bestRun() { return K.achievements(state, today()) && 0; }
+  function viewStats() {
+    tabs('stats'); app.onclick = null;
+    var h = backLink('#/') + pageHead('Progress', 'Your Stats', quest() ? '' : 'Craft mode: XP and ranks are hidden');
+    if (!quest()) { app.innerHTML = h + '<div class="card"><p>You are in <b>Craft mode</b>: XP, levels and achievements are hidden, but your care is still tracked. Switch to Quest mode in <a href="#/settings">Settings</a> to see them.</p></div>'; app.focus(); return; }
+    var xp = curXp(), li = curLevel(), rank = K.rankFor(li.level), ach = K.achievements(state, today());
+    var sharpenings = state.xpEvents.filter(function (e) { return e.kind === 'sharpen'; }).length;
+    h += '<section class="card level-card" aria-label="Level"><div class="row" style="flex-wrap:nowrap;align-items:center;gap:16px"><div class="rank-art">' + rankImg(li.level, 80) + '</div><div style="flex:1;min-width:0">' +
+      '<div class="row between" style="margin-bottom:8px"><div><div class="kv-label">Level</div><div class="stat">' + li.level + '</div></div><div style="text-align:right"><div class="kv-label">Total XP</div><div class="xp-total">' + xp + ' XP</div></div></div>' +
+      '<div class="xpbar" role="progressbar" aria-label="XP to next level" aria-valuemin="0" aria-valuemax="' + li.need + '" aria-valuenow="' + li.into + '"><i style="width:' + Math.round(li.into / li.need * 100) + '%"></i></div>' +
+      '<p class="small muted" style="margin:6px 0 0">' + li.into + ' / ' + li.need + ' XP to next level</p><p class="small muted" style="margin:4px 0 0">' + esc(rank.title) + '</p></div></div></section>' +
+      '<div class="tiles"><div class="tile"><div class="tile-ic" aria-hidden="true">\uD83D\uDD25</div><div class="tile-n o">' + K.careStreak(state, today()) + '</div><div class="small muted">Care streak (weeks)</div></div>' +
+      '<div class="tile"><div class="tile-ic" aria-hidden="true">\u2B50</div><div class="tile-n y">' + ach.filter(function (a) { return a.earned; }).length + '</div><div class="small muted">Achievements</div></div>' +
+      '<div class="tile"><div class="tile-ic" aria-hidden="true">\uD83D\uDDE1\uFE0F</div><div class="tile-n r">' + sharpenings + '</div><div class="small muted">Sharpenings</div></div></div>' +
+      '<h2 class="sec-title" style="margin-top:24px">Achievements</h2><div class="ach-grid">' + ach.map(function (a) {
+        return '<div class="ach-card' + (a.earned ? ' on' : '') + '"><div class="ach-ic" aria-hidden="true">' + (a.earned ? a.icon : '\uD83D\uDD12') + '</div><div class="ach-name">' + esc(a.name) + '</div><div class="small muted">' + esc(a.description) + '</div><div class="ach-xp">' + (a.earned ? '' : '') + '+' + a.xp + ' XP<span class="sr"> ' + (a.earned ? 'earned' : 'locked') + '</span></div></div>';
+      }).join('') + '</div><p class="small muted">Achievement counts come from XP-earning sharpenings, so backdated or repeated logs cannot farm them. XP values and levels are placeholders for this demo.</p>' +
+      '<section class="card stub" aria-label="Spendable currency"><h2>Whetstones (spendable)</h2><p class="muted small"><b>Coming soon, not live.</b> This would be earned only from verified sharpening orders, never from logging. It is separate from XP, which only shows craft rank.</p></section>';
     app.innerHTML = h; app.focus();
   }
 
+  // ---------- XP Log (original: "XP History / All your earned experience") ----------
+  function viewXp() {
+    tabs('xp'); app.onclick = null;
+    var ev = state.xpEvents.slice().reverse();
+    var right = quest() ? '<div style="text-align:right"><div class="xp-total">' + curXp() + ' XP</div><div class="small muted">total earned</div></div>' : '';
+    var h = pageHead('Knife Saver', 'XP History', 'All your earned experience', right);
+    if (!quest()) h += '<div class="card"><p>XP is hidden in <b>Craft mode</b>. Switch to Quest mode in <a href="#/settings">Settings</a>.</p></div>';
+    else if (!ev.length) h += '<div class="card empty"><div class="kanji" aria-hidden="true">\u5203</div><h2>No XP yet</h2><p class="muted small">Log a sharpening to earn your first XP.</p></div>';
+    else h += '<ul class="plain xplist">' + ev.slice(0, 100).map(function (e) { return '<li class="xprow"><span><b>' + esc(e.note) + '</b><br><span class="small muted">' + esc(e.date) + '</span></span><b class="xpval">+' + e.xp + '</b></li>'; }).join('') + '</ul>';
+    h += '<p class="small muted">Sharpening XP is capped at once per knife per interval, logs older than ' + K.XP_BACKDATE_DAYS + ' days earn none, and deleting a log removes its XP. Values are placeholders.</p>';
+    app.innerHTML = h; app.focus();
+  }
+
+  // ---------- Settings ----------
   function download(name, type, content) {
     var blob = new Blob([content], { type: type });
     var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
@@ -285,7 +404,7 @@
     var s = state.settings;
     app.innerHTML = pageHead('Knife Saver', 'Settings', 'Mode, reminders and your data') +
       '<section class="card"><h2>Mode</h2><p class="muted small">Craft is a plain care tracker. Quest adds XP, ranks and achievements.</p>' +
-      seg('mode', 'Mode', [['craft', 'Craft'], ['quest', 'Quest']], s.mode) + '</section>' +
+      seg('mode', 'Mode', [['craft', 'Craft'], ['quest', 'Quest']], s.mode, 2) + '</section>' +
       '<section class="card stub"><div class="row between"><h2>Reminders</h2><span class="pill soon">Preview, not active</span></div><p class="muted small">Nothing is sent from this demo. For a working reminder today, export a calendar file below and open it in your calendar app.</p>' +
       '<label class="check"><input type="checkbox" id="r-email" ' + (s.email ? 'checked' : '') + '> Email me when a knife is due (preview)</label>' +
       '<label class="check"><input type="checkbox" id="r-push" ' + (s.push ? 'checked' : '') + '> Push notification when a knife is due (preview)</label>' +
@@ -294,7 +413,7 @@
       '<section class="card"><h2>Your data</h2><p class="muted small">Stored only in this browser. Clearing site data erases it. Last backup: <b style="color:var(--text)">' + esc(s.lastBackup || 'never') + '</b>.</p>' +
       '<div class="row"><button id="jsonx" class="primary">Export backup (JSON)</button><button id="jsoni">Import backup</button><input type="file" id="jfile" accept="application/json,.json" hidden></div>' +
       '<div class="row" style="margin-top:12px"><button id="csv">Export CSV</button><button id="seed2">Load sample knives</button><button id="reset" class="danger">Erase all data</button></div></section>' +
-      '<section class="card"><h2>About</h2><p class="muted small">Independent prototype, not affiliated with any sharpening service. ' + PLACEHOLDER + ' Intervals, XP values and levels are placeholders. Need a professional edge? See the <a href="https://www.korin.com/korin-sharpening-service" target="_blank" rel="noopener noreferrer">Korin sharpening service page (opens korin.com)</a>.</p></section>';
+      '<section class="card"><h2>About</h2><p class="muted small">Independent prototype, not affiliated with any sharpening service. ' + PLACEHOLDER + ' Intervals, XP values and levels are placeholders. Logo, knife and chef artwork belong to the app\'s owner. Need a professional edge? See the <a href="https://www.korin.com/korin-sharpening-service" target="_blank" rel="noopener noreferrer">Korin sharpening service page (opens korin.com)</a>.</p></section>';
     app.focus();
     app.querySelectorAll('input[name=mode]').forEach(function (r) { r.onchange = function () { s.mode = r.value; save(); toast('Switched to ' + cap(s.mode) + ' mode.'); }; });
     document.getElementById('r-email').onchange = function (e) { s.email = e.target.checked; save(); };
@@ -335,10 +454,12 @@
 
   function route() {
     var h = location.hash.replace(/^#/, '') || '/', p = h.split('/');
+    document.onkeydown = null; document.body.classList.remove('sheet-open');
     if (p[1] === 'knife' && p[2]) viewKnife(p[2]);
     else if (p[1] === 'edit' && p[2]) viewForm(p[2]);
     else if (p[1] === 'add') viewForm(null);
-    else if (p[1] === 'progress') viewProgress();
+    else if (p[1] === 'stats' || p[1] === 'progress') viewStats();
+    else if (p[1] === 'xp') viewXp();
     else if (p[1] === 'settings') viewSettings();
     else viewHome();
     window.scrollTo(0, 0);

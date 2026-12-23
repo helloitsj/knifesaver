@@ -1,4 +1,4 @@
-﻿# KnifeSaver RPG: local demo
+# KnifeSaver RPG: local demo
 
 Independent prototype modelled on the Base44 prototype at knifesaver-rpg.base44.app. No accounts, no network calls, no analytics. Everything lives in this browser's localStorage. Not affiliated with Korin; the only Korin reference is a plain link to its sharpening page in Settings.
 

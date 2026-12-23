@@ -96,7 +96,7 @@
     if (!xpEligible(log.date, today)) return out;
     if (SHARPEN_METHODS.indexOf(log.method) >= 0) {
       if (!recentXp(state.xpEvents, knife.id, 'sharpen', log.date, iv)) {
-        out.push({ kind: 'sharpen', xp: XP.sharpen, knifeId: knife.id, date: log.date, note: 'Sharpening' });
+        out.push({ kind: 'sharpen', xp: XP.sharpen, knifeId: knife.id, date: log.date, method: log.method, note: 'Sharpening' });
         if (inOnTimeWindow(log.date, dueDate(knife, state.logs))) {
           out.push({ kind: 'ontime', xp: XP.onTime, knifeId: knife.id, date: log.date, note: 'On-time bonus' });
         }
@@ -161,19 +161,59 @@
     return [{ kind: 'week', xp: XP.weekBonus, week: wk, date: date, note: 'Weekly care streak' }];
   }
 
-  // ---------- achievements ----------
+  // ---------- achievements (names, descriptions, icons and XP rewards mirror the original app) ----------
+  // Counted from XP-earning events, not raw logs, so backdated or capped logs cannot farm them.
+  function sharpenEvents(s) { return s.xpEvents.filter(function (e) { return e.kind === 'sharpen'; }); }
+  function bestOnTimeRun(s) {
+    var best = 0, run = 0;
+    sharpenEvents(s).slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }).forEach(function (e) {
+      var on = s.xpEvents.some(function (o) { return o.kind === 'ontime' && (e.logId ? o.logId === e.logId : (o.knifeId === e.knifeId && o.date === e.date)); });
+      run = on ? run + 1 : 0; if (run > best) best = run;
+    });
+    return best;
+  }
+  function proCount(s) { return sharpenEvents(s).filter(function (e) { return e.method === 'professional'; }).length; }
+  function profileComplete(k) { return !!(k.name && k.type && k.bladeLength && k.usage && k.bevel && k.handedness && k.steel && k.steel !== 'none' && k.notes); }
   var ACHIEVEMENTS = [
-    { id: 'first_knife', name: 'First blade', test: function (s) { return s.knives.length >= 1; } },
-    { id: 'collector', name: 'Collector (5 knives)', test: function (s) { return s.knives.length >= 5; } },
-    { id: 'first_sharp', name: 'First sharpening', test: function (s) { return s.logs.some(function (l) { return SHARPEN_METHODS.indexOf(l.method) >= 0; }); } },
-    { id: 'on_time', name: 'On time', test: function (s) { return s.xpEvents.some(function (e) { return e.kind === 'ontime'; }); } },
-    { id: 'streak4', name: 'Four care weeks', test: function (s, t) { return careStreak(s, t) >= 4; } },
-    { id: 'returned', name: 'Knife came home', test: function (s) { return s.knives.some(function (k) { return (k.shipment || []).some(function (e) { return e.stage === 'returned'; }); }); } }
+    { id: 'first_sharpen', name: 'First Cut', description: 'Log your first sharpening', icon: '\u2728', xp: 50, test: function (s) { return sharpenEvents(s).length >= 1; } },
+    { id: 'streak_3', name: 'On a Roll', description: 'Sharpen 3 knives on time in a row', icon: '\uD83D\uDD25', xp: 100, test: function (s) { return bestOnTimeRun(s) >= 3; } },
+    { id: 'streak_7', name: 'Hot Streak', description: 'Sharpen 7 knives on time in a row', icon: '\uD83D\uDD25\uD83D\uDD25', xp: 250, test: function (s) { return bestOnTimeRun(s) >= 7; } },
+    { id: 'streak_30', name: 'Unstoppable', description: 'Maintain a 30-sharpening streak', icon: '\u26A1', xp: 1000, test: function (s) { return bestOnTimeRun(s) >= 30; } },
+    { id: 'sharpener_5', name: 'Getting Sharp', description: 'Log 5 total sharpenings', icon: '\uD83D\uDDE1\uFE0F', xp: 100, test: function (s) { return sharpenEvents(s).length >= 5; } },
+    { id: 'sharpener_10', name: 'Sharpening Apprentice', description: 'Log 10 total sharpenings', icon: '\uD83D\uDDE1\uFE0F', xp: 175, test: function (s) { return sharpenEvents(s).length >= 10; } },
+    { id: 'sharpener_25', name: 'Sharp Mind', description: 'Log 25 total sharpenings', icon: '\u2694\uFE0F', xp: 300, test: function (s) { return sharpenEvents(s).length >= 25; } },
+    { id: 'sharpener_50', name: 'Sharpening Journeyman', description: 'Log 50 total sharpenings', icon: '\u2694\uFE0F', xp: 500, test: function (s) { return sharpenEvents(s).length >= 50; } },
+    { id: 'sharpener_100', name: 'Master Sharpener', description: 'Log 100 total sharpenings', icon: '\uD83C\uDFC6', xp: 1000, test: function (s) { return sharpenEvents(s).length >= 100; } },
+    { id: 'collector_3', name: 'Knife Collector', description: 'Add 3 knives to your collection', icon: '\uD83D\uDD2A', xp: 75, test: function (s) { return s.knives.length >= 3; } },
+    { id: 'collector_10', name: 'Arsenal', description: 'Add 10 knives to your collection', icon: '\uD83D\uDDE1\uFE0F\uD83D\uDD2A', xp: 200, test: function (s) { return s.knives.length >= 10; } },
+    { id: 'diverse_methods', name: 'Technique Master', description: 'Use 3 different sharpening methods', icon: '\uD83C\uDFAF', xp: 150, test: function (s) { var m = {}; sharpenEvents(s).forEach(function (e) { if (e.method) m[e.method] = 1; }); return Object.keys(m).length >= 3; } },
+    { id: 'complete_knife_profile', name: 'Perfect Profile', description: 'Complete all details for a knife', icon: '\uD83D\uDCCB', xp: 100, test: function (s) { return s.knives.some(profileComplete); } },
+    { id: 'diverse_knife_collection', name: 'Knife Connoisseur', description: 'Add 5 different knife types to your collection', icon: '\uD83C\uDF74', xp: 150, test: function (s) { var t = {}; s.knives.forEach(function (k) { t[k.type] = 1; }); return Object.keys(t).length >= 5; } },
+    { id: 'first_professional_sharpening', name: 'Pro Polish', description: 'Log your first professional sharpening', icon: '\uD83D\uDC8E', xp: 200, test: function (s) { return proCount(s) >= 1; } },
+    { id: 'pro_sharpening_5', name: 'Trusted the Pros', description: 'Send your knives for professional sharpening 5 times', icon: '\uD83C\uDFC5', xp: 350, test: function (s) { return proCount(s) >= 5; } },
+    { id: 'pro_sharpening_10', name: 'Connoisseur', description: 'Send your knives for professional sharpening 10 times', icon: '\uD83D\uDC51', xp: 750, test: function (s) { return proCount(s) >= 10; } }
   ];
   function achievements(state, today) {
-    return ACHIEVEMENTS.map(function (a) { return { id: a.id, name: a.name, earned: !!a.test(state, today) }; });
+    return ACHIEVEMENTS.map(function (a) { return { id: a.id, name: a.name, description: a.description, icon: a.icon, xp: a.xp, earned: !!a.test(state, today) }; });
+  }
+  // Achievements earned but not yet paid out; each pays its XP exactly once (tracked by id in xpEvents).
+  function newAchievements(state, today) {
+    var paid = {}; state.xpEvents.forEach(function (e) { if (e.kind === 'ach') paid[e.key] = 1; });
+    return ACHIEVEMENTS.filter(function (a) { return !paid[a.id] && a.test(state, today); }).map(function (a) {
+      return { kind: 'ach', key: a.id, xp: a.xp, date: today, note: 'Achievement: ' + a.name, name: a.name, icon: a.icon };
+    });
   }
 
+  // ---------- chef ranks (art and titles mirror the original; levels come in bands of 5) ----------
+  var RANKS = [
+    { min: 1, max: 5, title: 'Culinary Student', img: 'assets/ranks/rank-1.png' },
+    { min: 6, max: 10, title: 'Dishwasher', img: 'assets/ranks/rank-2.png' },
+    { min: 11, max: 15, title: 'Line Cook', img: 'assets/ranks/rank-3.png' },
+    { min: 16, max: 20, title: 'Sous Chef', img: 'assets/ranks/rank-4.png' },
+    { min: 21, max: 25, title: 'Executive Chef', img: 'assets/ranks/rank-5.png' },
+    { min: 26, max: 30, title: 'Owner Chef', img: 'assets/ranks/rank-6.png' }
+  ];
+  function rankFor(level) { return RANKS.filter(function (r) { return level >= r.min && level <= r.max; })[0] || (level > 30 ? RANKS[5] : RANKS[0]); }
   // ---------- shipment timeline (manual; stub for a future order feed) ----------
   function setStage(k, stage, date) {
     var ship = (k.shipment || []).filter(function (e) { return e.stage !== stage; });
@@ -259,10 +299,11 @@
     dueDate: dueDate, dueStatus: dueStatus, applySharpnessTest: applySharpnessTest,
     inOnTimeWindow: inOnTimeWindow, xpForSharpening: xpForSharpening, xpForTest: xpForTest, xpForNewKnife: xpForNewKnife,
     totalXp: totalXp, levelInfo: levelInfo, titleFor: titleFor, careStreak: careStreak, weekBonusDue: weekBonusDue,
-    achievements: achievements, setStage: setStage, currentStage: currentStage,
+    achievements: achievements, newAchievements: newAchievements, RANKS: RANKS, rankFor: rankFor, setStage: setStage, currentStage: currentStage,
     csvCell: csvCell, toCSV: toCSV, exportCSV: exportCSV, contrast: contrast,
     xpEligible: xpEligible, XP_BACKDATE_DAYS: XP_BACKDATE_DAYS, knifeKey: knifeKey, removeLogXp: removeLogXp,
     dueWindow: dueWindow, exportICS: exportICS, validateBackup: validateBackup, SCHEMA_VERSION: SCHEMA_VERSION
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.KS = api;
 })(typeof window !== 'undefined' ? window : globalThis);
+

@@ -1,4 +1,4 @@
-// Headless Chrome end-to-end check over the DevTools protocol. Usage: node e2e.js [shotsDir]
+﻿// Headless Chrome end-to-end check over the DevTools protocol. Usage: node e2e.js [shotsDir]
 // Needs Chrome installed. Starts its own temporary profile and closes it afterwards.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -124,15 +124,15 @@ const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name
   await ev(`(function(){var b=document.querySelector('a[href="#/add"]');})()`);
   check('home lists the knife and Shipment note', (await text()).includes('Shipment: Received'));
   await shot('03-home-phone', 390, 800);
-  await go('#/progress');
-  check('quest mode shows rank and achievements', (await text()).includes('Achievements') && /Deshi|Apprentice/.test(await text()));
-  await shot('04-progress-phone', 390, 1000);
+  await go('#/stats');
+  check('quest mode shows rank and achievements', (await text()).includes('Achievements') && /Culinary Student/.test(await text()));
+  await shot('04-stats-phone', 390, 1100);
   check('stub currency labelled not live', /not live/i.test(await text()));
   await go('#/settings');
   await ev(`(function(){var r=document.querySelector('input[name=mode][value=craft]');r.checked=true;r.dispatchEvent(new Event('change'))})()`); await sleep(150);
   await go('#/');
   check('craft mode hides XP/level card', !(await text()).includes('Craft rank'));
-  await go('#/progress');
+  await go('#/stats');
   check('craft mode progress explains itself', (await text()).includes('Craft mode'));
   await go('#/settings');
   check('reminder UI present but marked preview, not active', (await text()).includes('Preview, not active') && (await text()).includes('Nothing is sent'));
@@ -158,8 +158,56 @@ const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name
   const csv = await ev(`KS.exportCSV(JSON.parse(localStorage.getItem('knifesaver-demo-v1')), '2026-01-01')`);
   check('CSV has header and knife row', csv.startsWith('Section,Knife') && csv.includes('Test Gyuto'));
 
+  // ---------- round 2: mirrored screens, original artwork, mobile ----------
+  await go('#/');
+  await ev(`(function(){var s=JSON.parse(localStorage.getItem('knifesaver-demo-v1'));var t=function(n,ty){return {id:'x'+n,name:n,type:ty,bladeLength:'210',usage:'medium',bevel:'double',handedness:'right',steel:'stainless',customHRC:'',notes:'',createdAt:'2026-12-01',intervalAdjust:1,shipment:[]}};s.knives.push(t('Second','santoku'),t('Third','yanagiba'));localStorage.setItem('knifesaver-demo-v1',JSON.stringify(s));location.reload()})()`); await sleep(900);
+  const imgs = await ev(`Promise.all([].map.call(document.querySelectorAll('img.knife-img,img.rank-img'),function(i){return i.complete&&i.naturalWidth>0||new Promise(function(r){i.onload=function(){r(true)};i.onerror=function(){r(false)}})}))`);
+  check('original knife artwork loads on the home cards', imgs.length >= 3 && imgs.every(Boolean), JSON.stringify(imgs));
+  const nav = await ev(`({items:document.querySelectorAll('.tabs-in>a').length, add:!!document.getElementById('navAdd') && !document.getElementById('navAdd').hidden, labels:[].map.call(document.querySelectorAll('.tabs-in>a'),function(a){return a.innerText.trim()}).join(',')})`);
+  check('bottom bar mirrors original: Home, Stats, raised +, XP Log, Settings', nav.items === 4 && nav.add && nav.labels === 'Home,Stats,XP Log,Settings', JSON.stringify(nav));
+  const order1 = await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-v1')).knives.map(k=>k.name).join(',')`);
+  await ev(`document.querySelector('[data-act=down][data-id="x${'Second'}"]')?.click()`);
+  await click('[data-act=down][data-id="xSecond"]'); await sleep(200);
+  const order2 = await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-v1')).knives.map(k=>k.name).join(',')`);
+  check('visible move-down button reorders knives', order1 !== order2 && order2.indexOf('Third') < order2.indexOf('Second'), order1 + ' -> ' + order2);
+  check('swipe-to-delete panel exists with a real button', (await ev(`document.querySelectorAll('.swipe-del button').length`)) >= 3);
+  await go('#/knife/' + await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-v1')).knives[0].id`));
+  await click('[data-act=logsheet]'); await sleep(200);
+  check('log sheet opens as a bottom sheet with a confirm button', await ev(`!document.getElementById('sheet').hidden && !!document.querySelector('#sheet .confirm') && document.body.classList.contains('sheet-open')`));
+  await shot('07-sheet-phone', 390, 800);
+  await ev(`document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))`); await sleep(100);
+  check('Escape closes the sheet', await ev(`document.getElementById('sheet').hidden`));
+  await go('#/add');
+  check('on the Add screen the centre button becomes the green save check', await ev(`document.getElementById('navAdd').hidden && !document.getElementById('navSave').hidden`));
+  await ev(`(function(){var f=document.getElementById('kform');f.elements.name.value='Nav Save';})()`);
+  await click('#navSave'); await sleep(300);
+  check('saving from the nav check button adds the knife', (await text()).includes('Nav Save'));
+  await ev(`(function(){var s=JSON.parse(localStorage.getItem('knifesaver-demo-v1'));s.settings.mode='quest';localStorage.setItem('knifesaver-demo-v1',JSON.stringify(s));location.reload()})()`); await sleep(800);
+  await go('#/xp'); check('XP Log page lists earned XP', (await text()).includes('XP History') && (await text()).includes('Added a knife'));
+  await shot('08-xp-phone', 390, 800);
+  await go('#/stats'); await shot('04-stats-phone', 390, 1500);
+  await ev(`(function(){var s=JSON.parse(localStorage.getItem('knifesaver-demo-v1'));s.settings.mode='quest';localStorage.setItem('knifesaver-demo-v1',JSON.stringify(s));location.reload()})()`); await sleep(800);
+  await go('#/stats');
+  const st = await text();
+  check('Stats mirrors original: level card, tiles, achievements with XP rewards', st.includes('Total XP') && st.includes('ACHIEVEMENTS'.toLowerCase()) === false && /Achievements/i.test(st) && st.includes('First Cut') && st.includes('+50 XP'));
+  check('rank art loads on Stats', await ev(`(function(){var i=document.querySelector('img.rank-img');return !!i&&i.complete&&i.naturalWidth>0})()`));
+  // mobile: no sideways scroll at common phone widths, and 16px+ inputs (iOS does not zoom)
+  const widths = [320, 360, 390, 430];
+  const routes = ['#/', '#/stats', '#/xp', '#/add', '#/settings', '#/knife/' + await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-v1')).knives[0].id`)];
+  const overflow = [];
+  for (const w of widths) { await send('Emulation.setDeviceMetricsOverride', { width: w, height: 800, deviceScaleFactor: 2, mobile: true });
+    for (const r of routes) { await go(r); const o = await ev(`document.documentElement.scrollWidth - document.documentElement.clientWidth`); if (o > 0) overflow.push(`${w}px ${r} +${o}`); } }
+  check('no horizontal overflow on 320/360/390/430px screens', overflow.length === 0, overflow.join('; '));
+  await go('#/add');
+  const small = await ev(`[].filter.call(document.querySelectorAll('input:not([type=radio]):not([type=checkbox]):not([hidden]),select,textarea'),function(e){return parseFloat(getComputedStyle(e).fontSize)<16}).length`);
+  check('all form fields use >= 16px text so iOS Safari does not zoom', small === 0, 'small=' + small);
+  const meta = await ev(`({vf:/viewport-fit=cover/.test(document.querySelector('meta[name=viewport]').content), apple:!!document.querySelector('link[rel=apple-touch-icon]'), cap:!!document.querySelector('meta[name=apple-mobile-web-app-capable]'), safe:true})`);
+  meta.safe = /safe-area-inset-bottom/.test(fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8'));
+  check('iOS/Android PWA meta: viewport-fit, touch icon, standalone, safe-area padding', meta.vf && meta.apple && meta.cap && meta.safe, JSON.stringify(meta));
+  await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false });
+
   // corrupt storage is backed up, not overwritten
-  await ev(`localStorage.setItem('knifesaver-demo-v1','{not json'); location.reload()`); await sleep(800);
+  await ev(`localStorage.setItem('knifesaver-demo-v1','{not json'); location.reload()`); await sleep(800); await go('#/');
   const backups = await ev(`Object.keys(localStorage).filter(k=>k.indexOf('knifesaver-demo-v1-corrupt-')===0).length`);
   check('corrupt data is kept under a backup key and the user is told', backups === 1 && (await text()).includes('could not be read'), 'backups=' + backups);
 
@@ -171,3 +219,6 @@ const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name
 })().catch((e) => { console.error(e); process.exit(1); });
 
 function location_hash(h) { return h || ''; }
+
+
+

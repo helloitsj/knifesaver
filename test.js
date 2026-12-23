@@ -135,14 +135,39 @@ test('CSV quotes cells and neutralises formula injection', () => {
   assert.ok(csv.includes("'=HYPERLINK"));
 });
 
-test('achievements reflect state', () => {
-  const k = knife({ shipment: [{ stage: 'returned', date: '2026-03-10' }] });
-  const a = KS.achievements(state({ knives: [k] }), '2026-03-11');
-  const get = (id) => a.find((x) => x.id === id).earned;
-  assert.ok(get('first_knife') && get('returned'));
-  assert.ok(!get('collector') && !get('first_sharp'));
+test('achievements mirror the original list and are counted from XP events, not raw logs', () => {
+  assert.equal(KS.ACHIEVEMENTS.length, 17);
+  assert.equal(KS.ACHIEVEMENTS.find((a) => a.id === 'first_sharpen').xp, 50);
+  const s = state({ knives: [knife({})] });
+  assert.equal(KS.newAchievements(s, '2026-03-01').length, 0);
+  // 100 backdated logs with no XP events earn nothing
+  for (let i = 0; i < 100; i++) s.logs.push({ knifeId: 'k1', method: 'professional', date: '2024-01-01' });
+  assert.equal(KS.newAchievements(s, '2026-03-01').length, 0, 'backdated logs cannot farm achievements');
+  s.xpEvents.push({ kind: 'sharpen', xp: 50, knifeId: 'k1', date: '2026-02-20', method: 'professional', logId: 'L1' });
+  const got = KS.newAchievements(s, '2026-03-01').map((a) => a.key).sort();
+  assert.deepEqual(got, ['first_professional_sharpening', 'first_sharpen']);
+  s.xpEvents.push(...KS.newAchievements(s, '2026-03-01'));
+  assert.equal(KS.newAchievements(s, '2026-03-01').length, 0, 'each achievement pays out once');
 });
 
+test('on-time run counts consecutive on-time sharpenings', () => {
+  const s = state({ knives: [knife({})] });
+  const add = (d, id, on) => { s.xpEvents.push({ kind: 'sharpen', xp: 50, knifeId: 'k1', date: d, logId: id, method: 'whetstone' }); if (on) s.xpEvents.push({ kind: 'ontime', xp: 25, knifeId: 'k1', date: d, logId: id }); };
+  add('2026-01-01', 'a', true); add('2026-02-01', 'b', true); add('2026-03-01', 'c', true);
+  assert.ok(KS.newAchievements(s, '2026-03-02').some((a) => a.key === 'streak_3'));
+  const t = state({ knives: [knife({})] });
+  t.xpEvents.push({ kind: 'sharpen', xp: 50, knifeId: 'k1', date: '2026-01-01', logId: 'x', method: 'whetstone' });
+  assert.ok(!KS.newAchievements(t, '2026-03-02').some((a) => a.key === 'streak_3'));
+});
+
+test('chef ranks follow the original bands of five levels', () => {
+  assert.equal(KS.rankFor(1).title, 'Culinary Student');
+  assert.equal(KS.rankFor(5).title, 'Culinary Student');
+  assert.equal(KS.rankFor(6).title, 'Dishwasher');
+  assert.equal(KS.rankFor(26).title, 'Owner Chef');
+  assert.equal(KS.rankFor(99).title, 'Owner Chef');
+  assert.equal(KS.RANKS.length, 6);
+});
 test('theme colour pairs meet WCAG AA 4.5:1', () => {
   const pairs = [
     ['#ECE7DF', '#12100F'], ['#B8AFA1', '#12100F'], ['#B8AFA1', '#1C1917'],
@@ -226,3 +251,4 @@ test('restyled (original-look) palette: text >= 4.5:1, controls >= 3:1', () => {
   assert.ok(KS.contrast('#0A0A0A', '#FBBF24') >= 4.5, 'dark text on amber "due today" pill');
   for (const bg of ['#0A0A0A', '#141414', '#1A1A1A']) assert.ok(KS.contrast('#8A8A8A', bg) >= 3, `control border on ${bg}`);
 });
+
