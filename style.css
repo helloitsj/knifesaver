@@ -1,0 +1,109 @@
+﻿/* Look and feel follows the original KnifeSaver RPG's public bundle: near-black #0a0a0a, white text,
+   red-600 primary, red-400 eyebrow labels, rounded-xl/2xl cards on white/4% fills, system sans-serif,
+   max-w-lg column. Deltas for accessibility are marked "A11Y delta". */
+:root{
+  --bg:#0a0a0a;--card:rgba(255,255,255,.04);--card-solid:#141414;--card2:rgba(255,255,255,.08);
+  --line:rgba(255,255,255,.08);            /* decorative dividers, as original (white/8%) */
+  --ctl:#8A8A8A;                           /* A11Y delta: original input border is white/10% (~1.3:1); controls need 3:1 */
+  --text:#fff;
+  --muted:#A3A3A3;                         /* A11Y delta: original uses white/30-40% (~2.3-3.4:1); this is ~7.8:1 */
+  --subtle:#8F8F8F;                        /* A11Y delta: replaces white/20-30% for secondary captions (~5.9:1) */
+  --red600:#dc2626;--red700:#b91c1c;--red500:#ef4444;--red400:#f87171;
+  --amber:#fbbf24;--emerald:#34d399;
+  --accent:var(--red600);--gold:#fbbf24;--ok:var(--emerald);--warn:var(--amber);--bad:var(--red400);
+  --r:16px;
+}
+*{box-sizing:border-box}
+html{background:var(--bg);overscroll-behavior-y:none}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding-bottom:128px}
+a{color:var(--red400)}
+h1,h2,h3{font-weight:700;margin:0;letter-spacing:-.01em}
+h1{font-size:1.5rem}h2{font-size:1.125rem;font-weight:600}h3{font-size:1.125rem;font-weight:600}
+.wrap{max-width:32rem;margin:0 auto;padding:max(1.5rem,env(safe-area-inset-top)) 20px 0}
+/* page header (original: red eyebrow, 3xl bold title, muted sub line) */
+.eyebrow{color:var(--red400);font-size:.75rem;font-weight:500;letter-spacing:.2em;text-transform:uppercase;margin:0 0 4px}
+.page-head{position:relative;margin:0 -20px 20px;padding:4px 20px 12px;background:linear-gradient(to bottom,rgba(69,10,10,.12),transparent)}
+.page-head h1{font-size:1.875rem;line-height:1.2;letter-spacing:-.025em;margin-bottom:2px}
+.page-head .sub{color:var(--subtle);font-size:.875rem;margin:0}
+.demo-pill{position:absolute;top:6px;right:20px}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(10,10,10,.95);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border-top:1px solid var(--line);z-index:50;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs a{flex:1;max-width:8rem;margin:0 auto;text-align:center;padding:10px 4px;min-height:56px;color:var(--subtle);text-decoration:none;font-size:.75rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+nav.tabs a[aria-current="page"]{color:var(--red400);font-weight:600}
+nav.tabs svg{width:22px;height:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin:12px 0}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.between{justify-content:space-between}
+.muted{color:var(--muted)}
+.small{font-size:.875rem}
+.grid{display:grid;gap:12px}
+@media(min-width:520px){.grid.two{grid-template-columns:1fr 1fr}}
+button,.btn{font:inherit;min-height:44px;min-width:44px;padding:8px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:var(--card2);color:var(--text);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .15s}
+button:hover,.btn:hover{background:rgba(255,255,255,.12)}
+.primary{background:var(--red600);color:#fff;border-color:rgba(239,68,68,.3);font-weight:500;box-shadow:0 10px 15px -3px rgba(220,38,38,.2),0 4px 6px -4px rgba(220,38,38,.2)}
+.primary:hover{background:var(--red700)}
+form .primary[type=submit]{width:100%;height:56px;border-radius:12px;font-size:1rem}
+.danger{color:var(--red400);border-color:rgba(239,68,68,.3);background:rgba(239,68,68,.08)}
+.ghost{background:transparent}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+label{display:block;color:var(--muted);font-size:.875rem;margin-bottom:6px}
+input,select,textarea{width:100%;font:inherit;font-size:1rem;min-height:44px;padding:8px 12px;border-radius:6px;border:1px solid var(--ctl);background:rgba(255,255,255,.05);color:#fff;color-scheme:dark}
+input:focus,select:focus,textarea:focus{outline:none;box-shadow:0 0 0 1px rgba(255,255,255,.5)}
+textarea{min-height:80px}
+.field{margin-bottom:14px}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg label{margin:0;color:var(--text);display:flex;position:relative}
+.seg input{position:absolute;opacity:0;width:1px;min-height:1px}
+.seg span{padding:10px 16px;border:1px solid var(--ctl);border-radius:8px;min-height:44px;display:inline-flex;align-items:center;cursor:pointer;background:rgba(255,255,255,.05)}
+.seg input:checked+span{border-color:var(--red500);background:rgba(239,68,68,.15);color:#fff;box-shadow:inset 0 0 0 1px var(--red500)}
+.seg input:checked+span::before{content:"\2713\00a0"}
+.seg input:focus-visible+span{outline:2px solid #fff;outline-offset:2px}
+/* status pills: original palette (500/20 fill, 400 text, 500/30 border) */
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.75rem;font-weight:500;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.06);color:var(--muted)}
+.pill.overdue{background:rgba(239,68,68,.2);color:var(--red400);border-color:rgba(239,68,68,.3)}
+.pill.today{background:var(--amber);color:#0a0a0a;border-color:var(--amber);font-weight:600}
+.pill.soon{background:rgba(245,158,11,.2);color:var(--amber);border-color:rgba(245,158,11,.3)}
+.pill.ok{background:rgba(16,185,129,.2);color:var(--emerald);border-color:rgba(16,185,129,.3)}
+/* knife card (original: rounded-2xl, red hairline on top, 64px picture, name semibold lg, next sharpening + condition bar) */
+.card.knife{position:relative;overflow:hidden;border-radius:16px;padding:20px 16px 16px}
+.card.knife::before{content:"";position:absolute;top:0;left:24px;right:24px;height:1px;background:linear-gradient(to right,transparent,rgba(239,68,68,.2),transparent)}
+.knife-link{display:block;text-decoration:none;color:inherit}
+.knife-top{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px}
+.knife-pic{width:64px;height:64px;flex:none;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+.knife-pic svg{width:44px;height:44px}
+.knife-name{font-weight:600;font-size:1.125rem;color:rgba(255,255,255,.95);margin:0 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv-label{color:var(--subtle);font-size:.75rem;margin-bottom:2px}
+.kv-val{font-size:.875rem;font-weight:500;color:rgba(255,255,255,.85)}
+.cond-head{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:.75rem;font-weight:500;text-transform:uppercase;letter-spacing:.025em;margin:12px 0 6px}
+.cond{height:10px;border-radius:99px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.1);overflow:hidden}
+.cond>i{display:block;height:100%;border-radius:99px}
+.cond>i.new{background:#10b981}
+.cond>i.worn{background:#f59e0b}.cond>i.rusted{background:#ef4444}
+.cond-head .new{color:var(--emerald)}.cond-head .worn{color:var(--amber)}.cond-head .rusted{color:var(--red400)}
+.bar{height:10px;border-radius:99px;background:rgba(0,0,0,.4);border:1px solid rgba(255,255,255,.1);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--red500);transition:width .4s}
+.stat{font-size:1.5rem;font-weight:700;letter-spacing:-.02em}
+ol.timeline{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+ol.timeline li{display:flex;align-items:center;gap:12px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.04)}
+ol.timeline li.done{border-color:rgba(16,185,129,.3)}
+ol.timeline .dot{width:16px;height:16px;border-radius:50%;border:2px solid var(--subtle);flex:none}
+ol.timeline .done .dot{background:#10b981;border-color:#10b981}
+ol.timeline .grow{flex:1}
+.ach{display:flex;gap:8px;flex-wrap:wrap;margin:0;padding:0;list-style:none}
+.ach li{padding:6px 12px;border-radius:99px;border:1px solid var(--line);font-size:.875rem;color:var(--muted)}
+.ach li.on{border-color:rgba(245,158,11,.4);color:var(--amber);background:rgba(245,158,11,.12)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:76px;background:#171717;border:1px solid rgba(255,255,255,.2);padding:10px 16px;border-radius:12px;z-index:60;max-width:92vw;display:flex;gap:12px;align-items:center}
+.empty{text-align:center;padding:48px 24px;border:0;background:transparent}
+.empty .kanji{font-size:120px;line-height:1;font-weight:300;color:rgba(255,255,255,.04);user-select:none;margin-bottom:-40px}
+.empty h2{color:var(--muted);font-weight:500;margin-bottom:8px;position:relative}
+.stub{border-style:dashed}
+.sr{position:absolute;left:-9999px}
+label.check{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--text);font-size:1rem;margin:0}
+label.check input{width:24px;height:24px;min-height:0;accent-color:var(--red600);flex:none}
+ul.plain{padding:0;list-style:none;margin:0}
+.stage-date{width:auto;min-height:44px;margin-top:4px}
+details summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+code{background:rgba(255,255,255,.08);padding:1px 6px;border-radius:6px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.toast span{flex:1;min-width:12rem}
+.toast{width:max-content}
