@@ -24,7 +24,13 @@ Built from the original's public CSS/JS bundle and its public pages (rendered he
 - Achievements count XP-earning sharpenings, not raw logs, so backdated or repeated logs cannot farm them.
 - Rank titles keep the original's "Dishwasher" (levels 6-10) because the art matches it. The design review had asked for a gentler ladder; change `RANKS` in `logic.js` to rename.
 - Photo upload is local only: the picture is shrunk to 256 px and stored in this browser.
-- Not replicated: login/accounts, the Pro/paid tiers, sound effects, push/email, the Calendar export screen. No Korin sync or branding.
+- Sign-in is a demo only (see below). Not replicated: real accounts, the Pro/paid tiers, push/email, the Calendar export screen. No Korin sync or branding.
+
+## Sound effects
+Synthesised in the browser with Web Audio (`sfx.js`), no audio files: tap, blade "shing" on sharpening, XP ding, level-up arpeggio, achievement chime, undo, delete, error and sign-in sounds. Settings has an on/off switch, a volume slider and a sample button; the choice is remembered. Android phones also get a short vibration. Browsers only allow audio after a tap, so sound starts with your first tap (important on iPhone).
+
+## Demo sign-in
+A fake login screen (display name, email, password, or "Continue as guest"). Nothing is checked or sent, there are no real accounts, and the email and password are never stored: only the display name is kept in this browser. Settings shows who is signed in and has Sign out, which keeps your knives on the device. Do not enter a real password.
 
 ## Mobile (iOS and Android)
 - Installable PWA: manifest with standalone display, maskable and normal icons, 180 px Apple touch icon, dark splash colours (`#0a0a0a`), offline cache with versioned stale-while-revalidate service worker.

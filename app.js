@@ -16,6 +16,11 @@
   var PLACEHOLDER = 'Placeholder estimate, not knife-care advice.';
   var corruptNotice = false;
   var photoData = null;
+  var SESSION_KEY = 'knifesaver-demo-session';
+  // Demo sign-in: only a display name is kept (in this browser). Email and password are never read, stored or sent.
+  function getSession() { try { return JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) { return null; } }
+  function setSession(s) { try { if (s) localStorage.setItem(SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(SESSION_KEY); } catch (e) { /* ignore */ } }
+  function sfx(n) { if (window.SFX) window.SFX.play(n); }
 
   // ---------- state ----------
   function fresh() {
@@ -53,6 +58,7 @@
   function toast(msg, action, kind) {
     live.textContent = '';
     setTimeout(function () { live.textContent = msg; }, 50);
+    if (kind === 'err') sfx('error'); else if (kind === 'ach') sfx('achievement');
     var t = document.querySelector('.toast'); if (t) t.remove();
     t = document.createElement('div'); t.className = 'toast' + (kind ? ' ' + kind : '');
     var span = document.createElement('span'); span.textContent = msg; span.setAttribute('aria-hidden', 'true'); t.appendChild(span);
@@ -75,9 +81,15 @@
   function checkAchievements() {
     var got = K.newAchievements(state, today());
     if (!got.length) return 0;
-    var xp = award(got); save();
+    var xp = award(got); save(); afterXpChange();
     if (quest()) toast(got[0].icon + ' Achievement unlocked: ' + got[0].name + (got.length > 1 ? ' (+' + (got.length - 1) + ' more)' : '') + ' +' + xp + ' XP', null, 'ach');
     return xp;
+  }
+  var lastLevel = curLevel().level;
+  function afterXpChange() { // play the level-up fanfare once when XP crosses a level
+    var l = curLevel().level;
+    if (l > lastLevel && quest()) { var r = K.rankFor(l); setTimeout(function () { sfx('level'); toast('Level up! You are level ' + l + ', ' + r.title + '.', null, 'ach'); }, 700); }
+    lastLevel = l;
   }
   function xpMsg(base, xp) { return quest() && xp > 0 ? base + ' +' + xp + ' XP.' : base; }
 
@@ -88,11 +100,13 @@
     xp += award(K.weekBonusDue(state, date, today()), { logId: log.id });
     state.settings.lastMethod = method;
     save();
+    if (K.SHARPEN_METHODS.indexOf(method) >= 0) { sfx('sharpen'); if (xp > 0 && quest()) setTimeout(function () { sfx('xp'); }, 380); } else if (xp > 0 && quest()) sfx('xp'); else sfx('tap');
+    afterXpChange();
     return { log: log, xp: xp };
   }
   function undoLog(log, rerender) {
     state.logs = state.logs.filter(function (l) { return l.id !== log.id; });
-    K.removeLogXp(state, log.id); save(); toast('Undone.'); rerender();
+    K.removeLogXp(state, log.id); save(); lastLevel = curLevel().level; sfx('undo'); toast('Undone.'); rerender();
   }
   function sharpenToday(id) {
     var k = byId(id); if (!k) return;
@@ -188,7 +202,7 @@
       if (a === 'today') sharpenToday(id);
       if (a === 'up') move(id, -1);
       if (a === 'down') move(id, 1);
-      if (a === 'swipedel') { var k = byId(id); if (k && confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); toast('Knife deleted.'); route(); } }
+      if (a === 'swipedel') { var k = byId(id); if (k && confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); sfx('delete'); toast('Knife deleted.'); route(); } }
     };
     var list = document.getElementById('klist'); if (!list) return;
     // Drag to reorder (mouse/trackpad) from the grip; the up/down buttons are the visible alternative.
@@ -239,12 +253,12 @@
     document.getElementById('kform').onsubmit = function (e) {
       e.preventDefault();
       var f = e.target, v = function (n) { return f.elements[n].value; };
-      if (!v('name').trim()) { document.getElementById('ferr').textContent = 'Please give the knife a name.'; f.elements.name.focus(); return; }
+      if (!v('name').trim()) { document.getElementById('ferr').textContent = 'Please give the knife a name.'; sfx('error'); f.elements.name.focus(); return; }
       var data = { name: v('name').trim(), type: v('type'), bladeLength: v('bladeLength'), usage: f.usage.value, bevel: f.bevel.value, handedness: f.handedness.value, steel: v('steel'), customHRC: v('customHRC'), notes: v('notes').trim(), photo: photoData || undefined };
       if (id) { Object.assign(k, data); if (!photoData) delete k.photo; save(); toast('Knife updated.'); checkAchievements(); location.hash = '#/knife/' + id; }
       else {
         var nk = Object.assign({ id: uid(), createdAt: today(), intervalAdjust: 1, shipment: [] }, data);
-        state.knives.push(nk); var xp = award(K.xpForNewKnife(nk, state.xpEvents)); save();
+        state.knives.push(nk); var xp = award(K.xpForNewKnife(nk, state.xpEvents)); save(); sfx(xp > 0 && quest() ? 'xp' : 'tap'); afterXpChange();
         toast(xpMsg('Knife added.', xp)); location.hash = '#/knife/' + nk.id; checkAchievements();
       }
     };
@@ -270,7 +284,7 @@
       c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); cb(c.toDataURL('image/jpeg', 0.8));
     };
-    img.onerror = function () { URL.revokeObjectURL(url); toast('That file is not an image.'); };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That file is not an image.', null, 'err'); };
     img.src = url;
   }
   function notFound() { app.innerHTML = '<div class="card empty"><h2>Not found</h2><a class="btn" href="#/">Back to knives</a></div>'; }
@@ -324,7 +338,7 @@
     document.getElementById('lform').onsubmit = function (e) {
       e.preventDefault();
       var f = e.target, date = f.date.value || today();
-      if (date > today()) { toast('Pick today or an earlier date.'); return; }
+      if (date > today()) { toast('Pick today or an earlier date.', null, 'err'); return; }
       var r = logCare(k, f.method.value, date, f.notes.value.trim());
       closeSheet();
       toast(xpMsg((K.SHARPEN_METHODS.indexOf(r.log.method) >= 0 ? 'Sharpening logged.' : 'Care logged.'), r.xp), { label: 'Undo', run: function () { undoLog(r.log, rerender); } });
@@ -339,12 +353,12 @@
       if (act === 'logsheet') openSheet();
       if (act === 'closesheet') closeSheet();
       if (act === 'today') sharpenToday(id);
-      if (act === 'del') { if (confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); toast('Knife deleted.'); location.hash = '#/'; } }
+      if (act === 'del') { if (confirm('Delete "' + k.name + '" and its history? This cannot be undone.')) { state.knives = state.knives.filter(function (x) { return x.id !== id; }); state.logs = state.logs.filter(function (l) { return l.knifeId !== id; }); save(); sfx('delete'); toast('Knife deleted.'); location.hash = '#/'; } }
       if (act === 'dellog') {
         var lid = b.getAttribute('data-id'), log = state.logs.filter(function (l) { return l.id === lid; })[0]; if (!log) return;
         state.logs = state.logs.filter(function (l) { return l.id !== lid; });
-        var gone = K.removeLogXp(state, lid); save();
-        toast('Entry deleted.' + (gone.length ? ' Its XP was removed.' : ''), { label: 'Undo', run: function () { state.logs.push(log); gone.forEach(function (x) { state.xpEvents.push(x); }); save(); toast('Restored.'); rerender(); } });
+        var gone = K.removeLogXp(state, lid); save(); lastLevel = curLevel().level; sfx('delete');
+        toast('Entry deleted.' + (gone.length ? ' Its XP was removed.' : ''), { label: 'Undo', run: function () { state.logs.push(log); gone.forEach(function (x) { state.xpEvents.push(x); }); save(); lastLevel = curLevel().level; sfx('undo'); toast('Restored.'); rerender(); } });
         rerender();
       }
       if (act === 'test') {
@@ -352,7 +366,7 @@
         state.tests.push({ knifeId: id, date: d, result: r });
         var xp = 0;
         if (!recent) { k.intervalAdjust = K.applySharpnessTest(k, r); xp = award(K.xpForTest(state, k, d)) + award(K.weekBonusDue(state, d, d)); }
-        save();
+        save(); sfx(xp > 0 && quest() ? 'xp' : 'tap'); afterXpChange();
         toast(recent ? 'Noted. The interval only changes once per 14 days, so the due date is unchanged.' : xpMsg('Noted. Estimated next sharpening: ' + K.dueDate(k, state.logs) + '.', xp)); rerender();
       }
       if (act === 'stage') { var s = b.getAttribute('data-stage'); k.shipment = K.setStage(k, s, today()); save(); toast(K.STAGE_LABELS[s] + ' recorded for today. Change the date below if needed.'); rerender(); }
@@ -403,6 +417,10 @@
     tabs('settings'); app.onclick = null;
     var s = state.settings;
     app.innerHTML = pageHead('Knife Saver', 'Settings', 'Mode, reminders and your data') +
+      '<section class="card"><h2>Account</h2><p class="muted small">Signed in as <b style="color:var(--text)">' + esc((getSession() || {}).name || 'Guest') + '</b> (demo sign-in, this browser only).</p><button id="signout">Sign out</button> <span class="small muted">Your knives stay on this device.</span></section>' +
+      '<section class="card"><h2>Sound</h2><label class="check"><input type="checkbox" id="snd-on" ' + (window.SFX && window.SFX.on ? 'checked' : '') + '> Sound effects</label>' +
+      '<div class="field"><label for="snd-vol">Volume</label><input id="snd-vol" type="range" min="0" max="100" value="' + Math.round((window.SFX ? window.SFX.volume : 0.6) * 100) + '" style="min-height:44px;padding:0"></div>' +
+      '<button id="snd-test">Play sample</button> <span class="small muted">Includes a short vibration on Android phones. iPhones only play sound after you tap.</span></section>' +
       '<section class="card"><h2>Mode</h2><p class="muted small">Craft is a plain care tracker. Quest adds XP, ranks and achievements.</p>' +
       seg('mode', 'Mode', [['craft', 'Craft'], ['quest', 'Quest']], s.mode, 2) + '</section>' +
       '<section class="card stub"><div class="row between"><h2>Reminders</h2><span class="pill soon">Preview, not active</span></div><p class="muted small">Nothing is sent from this demo. For a working reminder today, export a calendar file below and open it in your calendar app.</p>' +
@@ -415,12 +433,17 @@
       '<div class="row" style="margin-top:12px"><button id="csv">Export CSV</button><button id="seed2">Load sample knives</button><button id="reset" class="danger">Erase all data</button></div></section>' +
       '<section class="card"><h2>About</h2><p class="muted small">Independent prototype, not affiliated with any sharpening service. ' + PLACEHOLDER + ' Intervals, XP values and levels are placeholders. Logo, knife and chef artwork belong to the app\'s owner. Need a professional edge? See the <a href="https://www.korin.com/korin-sharpening-service" target="_blank" rel="noopener noreferrer">Korin sharpening service page (opens korin.com)</a>.</p></section>';
     app.focus();
+    document.getElementById('signout').onclick = function () { setSession(null); sfx('tap'); route(); };
+    document.getElementById('snd-on').onchange = function (e) { window.SFX.setOn(e.target.checked); if (e.target.checked) sfx('tap'); toast(e.target.checked ? 'Sound on.' : 'Sound off.'); };
+    document.getElementById('snd-vol').oninput = function (e) { window.SFX.setVolume(e.target.value / 100); };
+    document.getElementById('snd-vol').onchange = function () { sfx('xp'); };
+    document.getElementById('snd-test').onclick = function () { sfx('sharpen'); setTimeout(function () { sfx('achievement'); }, 500); };
     app.querySelectorAll('input[name=mode]').forEach(function (r) { r.onchange = function () { s.mode = r.value; save(); toast('Switched to ' + cap(s.mode) + ' mode.'); }; });
     document.getElementById('r-email').onchange = function (e) { s.email = e.target.checked; save(); };
     document.getElementById('r-push').onchange = function (e) { s.push = e.target.checked; save(); };
     document.getElementById('r-lead').onchange = function (e) { s.leadDays = +e.target.value; save(); };
     document.getElementById('ics').onclick = function () {
-      if (!state.knives.length) { toast('Add a knife first.'); return; }
+      if (!state.knives.length) { toast('Add a knife first.', null, 'err'); return; }
       download('knifesaver-reminders.ics', 'text/calendar', K.exportICS(state, s.leadDays, new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '')));
       toast('Calendar file exported. Open it to add due dates with alarms.');
     };
@@ -432,16 +455,16 @@
       var f = jfile.files[0]; if (!f) return;
       var rd = new FileReader();
       rd.onload = function () {
-        var obj; try { obj = JSON.parse(rd.result); } catch (e) { toast('That file is not valid JSON.'); return; }
-        var err = K.validateBackup(obj); if (err) { toast(err); return; }
+        var obj; try { obj = JSON.parse(rd.result); } catch (e) { toast('That file is not valid JSON.', null, 'err'); return; }
+        var err = K.validateBackup(obj); if (err) { toast(err, null, 'err'); return; }
         if (!confirm('Replace everything in this browser with the backup (' + obj.knives.length + ' knives)? Your current data is kept as a safety copy in this browser.')) return;
         try { localStorage.setItem(KEY + '-before-import-' + Date.now(), JSON.stringify(state)); } catch (e) { /* full */ }
-        state = normalize(obj); save(); toast('Backup imported.'); route();
+        state = normalize(obj); save(); lastLevel = curLevel().level; toast('Backup imported.'); route();
       };
       rd.readAsText(f);
     };
     document.getElementById('seed2').onclick = seedDemo;
-    document.getElementById('reset').onclick = function () { if (confirm('Erase all knives, logs and XP from this browser? Export a backup first if you want to keep them.')) { state = fresh(); save(); toast('All data erased.'); viewSettings(); } };
+    document.getElementById('reset').onclick = function () { if (confirm('Erase all knives, logs and XP from this browser? Export a backup first if you want to keep them.')) { state = fresh(); save(); lastLevel = 1; toast('All data erased.'); viewSettings(); } };
   }
 
   function seedDemo() {
@@ -452,9 +475,40 @@
     save(); toast('Sample knives added.'); route();
   }
 
+  // ---------- Demo sign-in (nothing is checked; only a display name is kept in this browser) ----------
+  function viewLogin() {
+    document.body.classList.add('logged-out'); app.onclick = null;
+    app.innerHTML = '<div class="login"><img class="login-logo" src="icons/icon-512.png" alt="KnifeSaver" width="120" height="120">' +
+      '<p class="eyebrow" style="text-align:center">Knife Saver</p><h1 style="text-align:center;font-size:1.875rem;letter-spacing:-.025em">Welcome back</h1>' +
+      '<p class="sub" style="text-align:center;margin:4px 0 16px">Sign in to keep your knives sharp</p>' +
+      '<div class="card stub small" role="note"><b>Demo sign-in.</b> Type anything: nothing is checked, stored or sent anywhere, and there are no real accounts. Please do not enter a real password.</div>' +
+      '<form id="lgform" novalidate>' +
+      field('lg-name', 'Display name', '<input id="lg-name" name="name" maxlength="40" autocomplete="off" autocapitalize="words" placeholder="e.g. Chef Sam">') +
+      field('lg-email', 'Email (anything)', '<input id="lg-email" name="email" type="email" autocomplete="off" placeholder="you@example.com">') +
+      field('lg-pass', 'Password (anything)', '<input id="lg-pass" name="pass" type="password" autocomplete="off" placeholder="not checked">') +
+      '<p id="lgerr" class="small" style="color:var(--bad)" role="alert"></p>' +
+      '<button class="primary" type="submit">Sign in</button></form>' +
+      '<p style="text-align:center"><button id="guest" class="ghost">Continue as guest</button></p></div>';
+    var go = function (name) {
+      setSession({ name: name, at: today() }); document.body.classList.remove('logged-out'); sfx('login'); toast('Welcome, ' + name + '.');
+      location.hash = '#/'; route();
+    };
+    document.getElementById('lgform').onsubmit = function (e) {
+      e.preventDefault();
+      var f = e.target, name = f.name.value.trim() || (f.email.value.split('@')[0] || '').trim();
+      f.pass.value = ''; f.email.value = ''; // never kept
+      if (!name) { document.getElementById('lgerr').textContent = 'Enter a display name to continue (or use guest).'; sfx('error'); f.name.focus(); return; }
+      go(name.slice(0, 40));
+    };
+    document.getElementById('guest').onclick = function () { go('Guest'); };
+    app.focus();
+  }
+
   function route() {
     var h = location.hash.replace(/^#/, '') || '/', p = h.split('/');
     document.onkeydown = null; document.body.classList.remove('sheet-open');
+    if (!getSession()) { viewLogin(); return; }
+    document.body.classList.remove('logged-out');
     if (p[1] === 'knife' && p[2]) viewKnife(p[2]);
     else if (p[1] === 'edit' && p[2]) viewForm(p[2]);
     else if (p[1] === 'add') viewForm(null);
@@ -464,6 +518,7 @@
     else viewHome();
     window.scrollTo(0, 0);
   }
+  document.addEventListener('click', function (e) { if (e.target.closest('.tabs a, .nav-add, .seg span, .back a, button.ghost, [data-act=up], [data-act=down], [data-act=logsheet], [data-act=closesheet]')) sfx('tap'); });
   window.addEventListener('hashchange', route);
   route();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});

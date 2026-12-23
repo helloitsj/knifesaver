@@ -1,4 +1,4 @@
-﻿// Headless Chrome end-to-end check over the DevTools protocol. Usage: node e2e.js [shotsDir]
+// Headless Chrome end-to-end check over the DevTools protocol. Usage: node e2e.js [shotsDir]
 // Needs Chrome installed. Starts its own temporary profile and closes it afterwards.
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -48,8 +48,19 @@ const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name
   await send('Runtime.enable'); await send('Page.enable');
   await send('Page.navigate', { url }); await sleep(800);
   await ev('localStorage.clear(); location.reload()'); await sleep(700);
+  // demo sign-in gate
+  check('signed-out visitors see the demo sign-in, not the app', (await text()).includes('Demo sign-in') && !(await ev(`!!document.querySelector('.tabs-in>a') && getComputedStyle(document.querySelector('nav.tabs')).display !== 'none'`)));
+  await shot('00-login-phone', 390, 800);
+  await ev(`(function(){var f=document.getElementById('lgform');f.name.value='';f.email.value='';f.requestSubmit();})()`); await sleep(150);
+  check('sign-in needs a name or uses the email prefix', (await ev(`document.getElementById('lgerr').textContent`)).length > 0);
+  await ev(`(function(){var f=document.getElementById('lgform');f.name.value='Chef Sam';f.email.value='secret@example.com';f.pass.value='hunter2';f.requestSubmit();})()`); await sleep(300);
+  const dump = await ev(`JSON.stringify(Object.keys(localStorage).map(function(k){return k+'='+localStorage.getItem(k)}))`);
+  check('signing in keeps only the display name (no email, no password anywhere in storage)', dump.includes('Chef Sam') && !dump.includes('secret@example.com') && !dump.includes('hunter2'));
+  check('signed-in user reaches the empty home screen', (await text()).includes('No knives yet'));
+  await ev(`localStorage.setItem('knifesaver-demo-sound','{"on":true,"volume":0.6}')`);
 
   check('empty state shown', (await text()).includes('No knives yet'));
+  const sfxBefore = await ev('window.SFX.played.length');
   await shot('01-empty-phone', 390, 800);
 
   // add a knife through the form
@@ -205,6 +216,24 @@ const check = (name, ok, extra) => { console.log((ok ? 'PASS ' : 'FAIL ') + name
   meta.safe = /safe-area-inset-bottom/.test(fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8'));
   check('iOS/Android PWA meta: viewport-fit, touch icon, standalone, safe-area padding', meta.vf && meta.apple && meta.cap && meta.safe, JSON.stringify(meta));
   await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 800, deviceScaleFactor: 1, mobile: false });
+
+  // sound effects and account card
+  await go('#/');
+  await click('[data-act=today]'); await sleep(700);
+  await click('.tabs-in>a[data-tab=stats]'); await sleep(200);
+  await go('#/'); await click('[data-act=today]'); await sleep(300); await click('.toast button'); await sleep(300);
+  const played = await ev('window.SFX.played.join(",")');
+  check('sound effects fired for real actions (sharpen, tap, undo)', ['sharpen', 'tap', 'undo'].every((n) => played.includes(n)), played);  check('audio context starts only after a user action', await ev('window.SFX.started'));
+  await go('#/settings');
+  check('settings has Account and Sound cards with a sample button', (await text()).includes('Signed in as') && (await text()).includes('Sound effects') && !!(await ev('document.getElementById("snd-test")')));
+  await ev(`(function(){var c=document.getElementById('snd-on');c.checked=false;c.dispatchEvent(new Event('change'))})()`);
+  const n0 = await ev('window.SFX.played.length'); await ev(`window.SFX.play('sharpen')`);
+  check('muting stops sounds from being played', (await ev('window.SFX.played.length')) === n0 && (await ev('window.SFX.on')) === false);
+  await ev(`window.SFX.setOn(true)`);
+  await click('#signout'); await sleep(300);
+  check('sign out returns to the sign-in screen but keeps the knives', (await text()).includes('Demo sign-in') && (await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-v1')).knives.length`)) > 0);
+  await click('#guest'); await sleep(300);
+  check('continue as guest works', (await ev(`JSON.parse(localStorage.getItem('knifesaver-demo-session')).name`)) === 'Guest' && !!(await ev(`document.querySelector('.tabs-in')`)));
 
   // corrupt storage is backed up, not overwritten
   await ev(`localStorage.setItem('knifesaver-demo-v1','{not json'); location.reload()`); await sleep(800); await go('#/');
